@@ -1,0 +1,63 @@
+name: NEXUS — проверки и сборка
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Проверка исходников и конфигурации
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Получить исходники
+        uses: actions/checkout@v4
+
+      - name: Установить Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+
+      - name: Установить зависимости сервера
+        run: npm ci --prefix server
+
+      - name: Проверить JavaScript
+        run: |
+          npm run check
+          while IFS= read -r file; do
+            node --check "$file"
+          done < <(git ls-files '*.js' '*.mjs')
+
+      - name: Проверить shell-скрипты
+        run: |
+          bash -n scripts/build.sh
+          bash -n browser/rootfs/opt/nexus/entrypoint.sh
+          bash -n browser/rootfs/opt/nexus/start-browser.sh
+
+      - name: Проверить Docker Compose
+        run: docker compose config --quiet
+
+  docker-build:
+    name: Сборка Docker-образов
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: checks
+    steps:
+      - name: Получить исходники
+        uses: actions/checkout@v4
+
+      - name: Собрать сервер NEXUS
+        run: docker build --tag nexus-server:ci ./server
+
+      - name: Собрать браузер Chromium + KasmVNC
+        run: docker build --tag nexus-browser:ci ./browser
