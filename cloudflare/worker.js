@@ -272,7 +272,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ ok: true, service: "NEXUS", backend: "cloudflare-containers" });
+      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only" });
     }
 
     if (url.pathname === "/auth/google/start" && request.method === "GET") return startOAuth(request, env, "google");
@@ -311,6 +311,7 @@ export default {
       if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
       const account = await getSignedInAccount(request, env);
       if (!account) return json({ error: "Сначала войдите в аккаунт NEXUS через Google или GitHub." }, 401);
+      if (!env.BROWSER_SESSIONS) return json({ error: "Аккаунты и подписки работают, но сервер удалённого Chromium пока не подключён к бесплатной версии NEXUS." }, 503);
       const managerId = env.SESSION_MANAGER.idFromName("global");
       const managerRequest = new Request("https://nexus-manager.internal/create", {
         method: "POST",
@@ -326,6 +327,7 @@ export default {
       const innerPath = match[2] || "/";
       if (innerPath.startsWith("/__")) return new Response("Not found", { status: 404 });
 
+      if (!env.BROWSER_SESSIONS) return json({ error: "Сервер браузера пока не подключён." }, 503);
       const stubId = env.BROWSER_SESSIONS.idFromName(sessionId);
       const headers = new Headers(request.headers);
       headers.set("x-nexus-session-prefix", `/s/${sessionId}`);
@@ -500,6 +502,7 @@ export class SessionManager extends DurableObject {
     const body = await request.json().catch(() => ({}));
     const userId = String(body.userId || "");
     if (!userId || userId.length > 160) return json({ error: "Для создания браузера нужен аккаунт NEXUS." }, 401);
+    if (!this.env.BROWSER_SESSIONS) return json({ error: "Сервер Chromium не подключён." }, 503);
     const now = Date.now();
     const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
     const ipKey = await hashText(clientIp);
