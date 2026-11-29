@@ -21,6 +21,10 @@
     "SessionManager": {
       "type": "durable-object",
       "storage": "sqlite"
+    },
+    "NexusBrowser": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
   },
   "observability": {
