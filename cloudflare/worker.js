@@ -251,14 +251,13 @@ async function completeOAuth(request, env, provider) {
       authExpiresAt: Date.now() + AUTH_TTL_MS,
     });
     if (!saved.ok) throw new Error("Не удалось сохранить аккаунт. Повторите вход.");
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: "/",
-        "set-cookie": [clearCookie, accountCookie(authToken, Math.floor(AUTH_TTL_MS / 1000))],
-        "cache-control": "no-store",
-      },
+    const headers = new Headers({
+      location: "/",
+      "cache-control": "no-store",
     });
+    headers.append("set-cookie", clearCookie);
+    headers.append("set-cookie", accountCookie(authToken, Math.floor(AUTH_TTL_MS / 1000)));
+    return new Response(null, { status: 302, headers });
   } catch (error) {
     console.error("NEXUS OAuth error", provider, error);
     return new Response(null, {
