@@ -61,6 +61,12 @@ async function managerRequest(env, path, body) {
   return internalSessionRequest(env.SESSION_MANAGER.get(id), path, body);
 }
 
+async function pkceChallenge(verifier) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const binary = Array.from(new Uint8Array(digest), (byte) => String.fromCharCode(byte)).join("");
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
 function cookieValue(request, name) {
   return getCookie(request, name);
 }
@@ -112,9 +118,12 @@ async function startOAuth(request, env, provider) {
   if (!clientId) return json({ error: "Вход через " + provider + " ещё не настроен. Не добавлен Client ID." }, 503);
 
   const state = randomHex(32);
+  const codeVerifier = randomHex(32);
+  const codeChallenge = await pkceChallenge(codeVerifier);
   const saved = await managerRequest(env, "/oauth/state", {
     provider,
     state,
+    codeVerifier,
     expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
   });
   if (!saved.ok) return json({ error: "Не удалось начать регистрацию." }, 503);
@@ -127,6 +136,8 @@ async function startOAuth(request, env, provider) {
   authorization.searchParams.set("redirect_uri", callback);
   authorization.searchParams.set("response_type", "code");
   authorization.searchParams.set("state", state);
+  authorization.searchParams.set("code_challenge", codeChallenge);
+  authorization.searchParams.set("code_challenge_method", "S256");
 
   if (provider === "google") {
     authorization.searchParams.set("scope", "openid email profile");
@@ -167,6 +178,11 @@ async function completeOAuth(request, env, provider) {
     const code = url.searchParams.get("code");
     if (!code) throw new Error("Провайдер не вернул код входа.");
     const callback = url.origin + "/auth/" + provider + "/callback";
+    const stateResponse = await managerRequest(env, "/oauth/inspect", { state, provider });
+    if (!stateResponse.ok) throw new Error("Проверка OAuth истекла. Повторите вход.");
+    const stateData = await stateResponse.json();
+    const codeVerifier = stateData.codeVerifier;
+    if (typeof codeVerifier !== "string" || codeVerifier.length < 43) throw new Error("Не удалось подтвердить OAuth PKCE.");
     let profile;
 
     if (provider === "google") {
@@ -177,6 +193,7 @@ async function completeOAuth(request, env, provider) {
         client_secret: env.GOOGLE_CLIENT_SECRET,
         redirect_uri: callback,
         grant_type: "authorization_code",
+        code_verifier: codeVerifier,
       });
       const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
@@ -199,15 +216,17 @@ async function completeOAuth(request, env, provider) {
       profile.avatarUrl = profile.picture || null;
     } else {
       if (!env.GITHUB_CLIENT_SECRET) throw new Error("Не настроен GitHub Client Secret.");
+      const githubTokenForm = new URLSearchParams({
+        client_id: env.GITHUB_CLIENT_ID,
+        client_secret: env.GITHUB_CLIENT_SECRET,
+        code,
+        redirect_uri: callback,
+        code_verifier: codeVerifier,
+      });
       const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify({
-          client_id: env.GITHUB_CLIENT_ID,
-          client_secret: env.GITHUB_CLIENT_SECRET,
-          code,
-          redirect_uri: callback,
-        }),
+        headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        body: githubTokenForm,
         signal: AbortSignal.timeout(10000),
       });
       const tokenData = await tokenResponse.json();
@@ -349,6 +368,7 @@ export class SessionManager extends DurableObject {
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
     if (url.pathname === "/create") return this.createSession(request);
     if (url.pathname === "/oauth/state") return this.saveOAuthState(request);
+    if (url.pathname === "/oauth/inspect") return this.inspectOAuthState(request);
     if (url.pathname === "/oauth/complete") return this.completeOAuth(request);
     if (url.pathname === "/account/me") return this.getAccount(request);
     if (url.pathname === "/account/logout") return this.logout(request);
@@ -361,11 +381,27 @@ export class SessionManager extends DurableObject {
     if (!["google", "github"].includes(body.provider) || !/^[a-f0-9]{64}$/.test(body.state || "")) {
       return json({ error: "Некорректное состояние OAuth." }, 400);
     }
+    if (typeof body.codeVerifier !== "string" || body.codeVerifier.length < 43 || body.codeVerifier.length > 128) {
+      return json({ error: "Некорректный PKCE verifier." }, 400);
+    }
     await this.ctx.storage.put("oauth:" + body.state, {
       provider: body.provider,
+      codeVerifier: body.codeVerifier,
       expiresAt: Math.min(Number(body.expiresAt) || 0, Date.now() + OAUTH_STATE_TTL_MS),
     });
     return json({ ok: true });
+  }
+
+  async inspectOAuthState(request) {
+    const body = await request.json().catch(() => ({}));
+    if (!/^[a-f0-9]{64}$/.test(body.state || "") || !["google", "github"].includes(body.provider)) {
+      return json({ error: "Некорректное состояние OAuth." }, 400);
+    }
+    const record = await this.ctx.storage.get("oauth:" + body.state);
+    if (!record || record.provider !== body.provider || record.expiresAt <= Date.now()) {
+      return json({ error: "Срок проверки OAuth истёк." }, 403);
+    }
+    return json({ codeVerifier: record.codeVerifier });
   }
 
   async completeOAuth(request) {
