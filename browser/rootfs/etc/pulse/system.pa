@@ -1,0 +1,5 @@
+# NEXUS: минимальная конфигурация системного PulseAudio.
+# default sink нужен Chromium для вывода звука; KasmVNC забирает поток сессии.
+load-module module-native-protocol-unix auth-anonymous=1
+load-module module-null-sink sink_name=nexus_out sink_properties=device.description=NEXUS_Audio
+set-default-sink nexus_out

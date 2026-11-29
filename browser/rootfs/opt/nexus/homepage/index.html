@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>NEXUS — стартовая страница</title>
+<style>
+  :root {
+    --bg: #0d0f14;
+    --panel: #16181f;
+    --accent: #4f7cff;
+    --text: #ebeef5;
+    --muted: #8d94a6;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -10%, #1a2030 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 24px;
+  }
+  .logo {
+    font-size: 42px;
+    font-weight: 700;
+    letter-spacing: 8px;
+    margin-bottom: 4px;
+  }
+  .logo span { color: var(--accent); }
+  .tagline { color: var(--muted); margin-bottom: 36px; font-size: 14px; }
+  .clock { font-variant-numeric: tabular-nums; color: var(--muted); margin-bottom: 32px; font-size: 20px; }
+  form { width: 100%; max-width: 560px; display: flex; margin-bottom: 48px; }
+  input[type="search"] {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid #262b38;
+    border-right: none;
+    border-radius: 12px 0 0 12px;
+    padding: 14px 18px;
+    color: var(--text);
+    font-size: 16px;
+    outline: none;
+  }
+  input[type="search"]:focus { border-color: var(--accent); }
+  button {
+    background: var(--accent);
+    border: none;
+    border-radius: 0 12px 12px 0;
+    color: #fff;
+    padding: 0 24px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; width: 100%; max-width: 640px; }
+  .tile {
+    background: var(--panel);
+    border: 1px solid #262b38;
+    border-radius: 12px;
+    padding: 18px 14px;
+    text-decoration: none;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: border-color .15s, transform .15s;
+  }
+  .tile:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .tile .badge {
+    width: 34px; height: 34px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 15px; color: #fff; flex-shrink: 0;
+  }
+  .tile .name { font-size: 14px; }
+</style>
+</head>
+<body>
+  <div class="logo">NEX<span>US</span></div>
+  <div class="tagline">Удалённый браузер</div>
+  <div class="clock" id="clock"></div>
+
+  <form action="https://duckduckgo.com/" method="get">
+    <input type="search" name="q" placeholder="Поиск в DuckDuckGo" autofocus>
+    <button type="submit">Найти</button>
+  </form>
+
+  <div class="tiles" id="tiles"></div>
+
+<script>
+  const sites = [
+    { name: "DuckDuckGo",      url: "https://duckduckgo.com",        color: "#de5833" },
+    { name: "Википедия",       url: "https://ru.wikipedia.org",      color: "#636466" },
+    { name: "GitHub",          url: "https://github.com",            color: "#2b3137" },
+    { name: "YouTube",         url: "https://www.youtube.com",       color: "#c4302b" },
+    { name: "OpenStreetMap",   url: "https://www.openstreetmap.org", color: "#7ebc6f" },
+    { name: "Хабр",            url: "https://habr.com",              color: "#5a9e4b" },
+    { name: "Почта Gmail",     url: "https://mail.google.com",     color: "#b23121" },
+    { name: "Твиттер / X",     url: "https://x.com",                 color: "#1d9bf0" }
+  ];
+  document.getElementById("tiles").innerHTML = sites.map(s =>
+    '<a class="tile" href="' + s.url + '">' +
+      '<div class="badge" style="background:' + s.color + '">' + s.name[0] + '</div>' +
+      '<div class="name">' + s.name + '</div>' +
+    '</a>'
+  ).join("");
+
+  function tick() {
+    const d = new Date();
+    document.getElementById("clock").textContent =
+      d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }) +
+      ", " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  }
+  tick();
+  setInterval(tick, 10000);
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEXUS — удалённый браузер</title>
+<style>
+  :root { --bg:#0d0f14; --panel:#16181f; --accent:#4f7cff; --text:#ebeef5; --muted:#8d94a6; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: radial-gradient(900px 500px at 50% -10%, #1a2030 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px; text-align: center;
+  }
+  .logo { font-size: 40px; font-weight: 700; letter-spacing: 8px; }
+  .logo span { color: var(--accent); }
+  .tagline { color: var(--muted); margin: 8px 0 40px; font-size: 15px; }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 12px;
+    padding: 16px 40px; font-size: 17px; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: wait; }
+  .status { margin-top: 20px; font-size: 14px; color: var(--muted); max-width: 480px; white-space: pre-wrap; }
+  .status.error { color: #ff6b6b; }
+  .note { position: fixed; bottom: 16px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="logo">NEX<span>US</span></div>
+  <div class="tagline">Настоящий удалённый браузер: Chromium работает на сервере, а вы управляете им с любого устройства.</div>
+  <button id="open-browser">Открыть браузер</button>
+  <div class="status" id="status"></div>
+  <div class="note">Прототип. Сессия живёт ограниченное время и автоматически удаляется.</div>
+
+<script>
+  const btn = document.getElementById("open-browser");
+  const statusEl = document.getElementById("status");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    statusEl.classList.remove("error");
+    statusEl.textContent = "Создаю изолированную сессию Chromium… (первый запуск до 1–2 минут)";
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      statusEl.textContent = "Сессия готова. Перенаправляю…";
+      window.location.href = data.url;
+    } catch (e) {
+      statusEl.classList.add("error");
+      statusEl.textContent = "Ошибка: " + e.message;
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

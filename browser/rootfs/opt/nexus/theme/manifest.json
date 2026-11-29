@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "NEXUS Theme",
+  "version": "0.1.0",
+  "description": "Фирменная тёмная тема NEXUS для удалённого браузера.",
+  "theme": {
+    "colors": {
+      "frame": [16, 18, 24],
+      "frame_inactive": [16, 18, 24],
+      "toolbar": [24, 27, 36],
+      "tab_text": [235, 238, 245],
+      "tab_background_text": [160, 168, 184],
+      "tab_background_text_inactive": [120, 128, 144],
+      "bookmark_text": [235, 238, 245],
+      "ntp_background": [13, 15, 20],
+      "ntp_text": [235, 238, 245],
+      "omnibox_background": [10, 12, 16],
+      "omnibox_text": [235, 238, 245],
+      "button_background": [37, 42, 56]
+    }
+  }
+}

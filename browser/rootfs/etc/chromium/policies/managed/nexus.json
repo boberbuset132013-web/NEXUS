@@ -1,0 +1,29 @@
+{
+  "HomepageLocation": "file:///opt/nexus/homepage/index.html",
+  "NewTabPageLocation": "file:///opt/nexus/homepage/index.html",
+  "ShowHomeButton": true,
+  "BookmarkBarEnabled": true,
+  "HomepageIsNewTabPage": false,
+
+  "DefaultSearchProviderEnabled": true,
+  "DefaultSearchProviderName": "NEXUS Search",
+  "DefaultSearchProviderSearchURL": "https://duckduckgo.com/?q={searchTerms}",
+  "DefaultSearchProviderSuggestURL": "https://duckduckgo.com/ac/?q={searchTerms}&type=list",
+
+  "PasswordManagerEnabled": false,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "SafeBrowsingExtendedReportingEnabled": false,
+  "BrowsingHistoryDeletionDisabled": false,
+
+  "DownloadDirectory": "/opt/nexus/downloads",
+  "PromptForDownloadLocation": false,
+
+  "ManagedBookmarks": [
+    { "name": "DuckDuckGo", "url": "https://duckduckgo.com" },
+    { "name": "Википедия", "url": "https://ru.wikipedia.org" },
+    { "name": "GitHub", "url": "https://github.com" },
+    { "name": "YouTube", "url": "https://www.youtube.com" },
+    { "name": "OpenStreetMap", "url": "https://www.openstreetmap.org" }
+  ]
+}

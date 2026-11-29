@@ -1,0 +1,44 @@
+name: nexus
+
+services:
+  # Веб-интерфейс + API сессий + WebSocket-прокси KasmVNC
+  server:
+    build: ./server
+    image: nexus-server:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      BROWSER_IMAGE: nexus-browser:latest
+      NETWORK_NAME: nexus-net
+      SESSION_TTL_MIN: "30"
+      MAX_SESSIONS: "10"
+    networks:
+      - nexus-net
+    restart: unless-stopped
+
+  # Образ удалённого браузера. Сервис не запускается — образ собирается
+  # (docker compose build browser) и используется сервером для сессий.
+  browser:
+    build: ./browser
+    image: nexus-browser:latest
+    profiles: ["build"]
+
+  # Публичный доступ на поддомен через Cloudflare Tunnel (бесплатно).
+  # Без токена сервис упадёт с понятной ошибкой в логах — это нормально,
+  # туннель нужен только для публичного доступа, для localhost он не нужен.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:-}
+    depends_on:
+      - server
+    networks:
+      - nexus-net
+    restart: unless-stopped
+
+networks:
+  nexus-net:
+    name: nexus-net
