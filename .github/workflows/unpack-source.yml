@@ -37,8 +37,7 @@ jobs:
                       parts = parts[1:]
                   if not parts:
                       continue
-                  # Preserve the project README separately; the repository root README
-                  # will be the deployment guide for the Cloudflare Worker.
+                  # Keep the original ZIP README as documentation, not as the deployment guide.
                   if parts == ("README.md",):
                       parts = ("docs", "README-local.md")
                   target = Path(*parts)
@@ -58,7 +57,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add browser docs scripts server docker-compose.yml .env.example .gitignore
+          git add -A
           if git diff --cached --quiet; then
             echo "No extracted file changes to commit."
             exit 0
