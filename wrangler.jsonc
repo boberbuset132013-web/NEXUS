@@ -9,23 +9,8 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "containers": [
-    {
-      "class_name": "NexusBrowser",
-      "scheduling_policy": "durable_object",
-      "images": {
-        "browser": {
-          "dockerfile": "./browser/Dockerfile"
-        }
-      }
-    }
-  ],
   "durable_objects": {
     "bindings": [
-      {
-        "name": "BROWSER_SESSIONS",
-        "class_name": "NexusBrowser"
-      },
       {
         "name": "SESSION_MANAGER",
         "class_name": "SessionManager"
@@ -33,10 +18,6 @@
     ]
   },
   "exports": {
-    "NexusBrowser": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    },
     "SessionManager": {
       "type": "durable-object",
       "storage": "sqlite"
