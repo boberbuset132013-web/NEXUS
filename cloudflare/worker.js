@@ -61,7 +61,7 @@ export default {
 
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
-      if (origin && origin !== url.origin) {
+      if (origin !== url.origin) {
         return json({ error: "Недопустимый источник запроса." }, 403);
       }
       const managerId = env.SESSION_MANAGER.idFromName("global");
@@ -93,13 +93,6 @@ export default {
 export class SessionManager extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/ended" && request.method === "POST" && isInternal(request)) {
-      const body = await request.json().catch(() => ({}));
-      if (typeof body.sessionId === "string" && /^[a-f0-9]{12}$/.test(body.sessionId)) {
-        await this.ctx.storage.delete(`session:${body.sessionId}`);
-      }
-      return json({ ok: true });
-    }
     if (url.pathname !== "/create" || request.method !== "POST") {
       return new Response("Not found", { status: 404 });
     }
@@ -349,23 +342,14 @@ export class NexusBrowser extends DurableObject {
   observeExit() {
     if (this.monitoring || !this.ctx.container?.running) return;
     this.monitoring = this.ctx.container.monitor()
-      .then(() => console.log("NEXUS browser container exited"))
+      .then(() => console.log("NEXUS browser container exited; session can restart until its expiry"))
       .catch((error) => console.error("NEXUS browser container failed", error))
-      .finally(async () => {
-        await this.releaseManagerSlot();
+      .finally(() => {
+        // An inactivity stop is not a completed session. Keep its slot reserved
+        // until the session's own two-hour expiry, so this session can restart safely.
         this.monitoring = undefined;
       });
     this.ctx.waitUntil(this.monitoring);
-  }
-
-  async releaseManagerSlot() {
-    const session = await this.ctx.storage.get("session");
-    if (!session?.sessionId) return;
-    const managerId = this.env.SESSION_MANAGER.idFromName("global");
-    const manager = this.env.SESSION_MANAGER.get(managerId);
-    await internalSessionRequest(manager, "/ended", { sessionId: session.sessionId }).catch((error) => {
-      console.warn("NEXUS session slot cleanup warning", error);
-    });
   }
 
   async closeSession() {

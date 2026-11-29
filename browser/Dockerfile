@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         chromium \
         dbus-x11 \
         pulseaudio \
+        nginx \
         fonts-liberation \
         fonts-noto-core \
         fonts-noto-cjk \
@@ -39,5 +40,5 @@ COPY rootfs/ /
 RUN chmod +x /opt/nexus/entrypoint.sh /opt/nexus/start-browser.sh \
     && mkdir -p /opt/nexus/downloads /home/nexus/.config/chromium
 
-EXPOSE 6901
+EXPOSE 8080
 ENTRYPOINT ["/opt/nexus/entrypoint.sh"]

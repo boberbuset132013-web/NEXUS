@@ -1,5 +1,7 @@
 name: Unpack NEXUS source
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -24,7 +24,7 @@ const NETWORK_NAME = process.env.NETWORK_NAME || 'nexus-net';
 const SESSION_TTL_MS = parseInt(process.env.SESSION_TTL_MIN || '30', 10) * 60 * 1000;
 const MAX_SESSIONS = parseInt(process.env.MAX_SESSIONS || '10', 10);
 const START_TIMEOUT_MS = 120000;
-const VNC_HTTP_PORT = 8080; // Nginx unifies KasmVNC HTTP and WebSocket
+const VNC_HTTP_PORT = 6901;
 
 const docker = new Docker();
 const sessions = new Map(); // id -> { token, containerId, ip, createdAt, lastSeen }

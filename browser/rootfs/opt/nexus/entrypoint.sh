@@ -1,50 +1,70 @@
 #!/bin/bash
-# NEXUS: точка входа контейнера удалённого браузера.
-# Порядок: dbus -> pulseaudio (best effort) -> KasmVNC (Xvnc + веб) -> Chromium.
+# NEXUS: entrypoint контейнера удалённого Chromium + KasmVNC.
+set -u
 log() { echo "[nexus] $*"; }
 
 export HOME=${HOME:-/root}
 mkdir -p "$HOME/.vnc" /opt/nexus/downloads /home/nexus/.config/chromium
 
-# --- D-Bus (Chromium без него работает, но сыпет ошибками) ---
 mkdir -p /run/dbus
 dbus-uuidgen --ensure
-dbus-daemon --system --fork 2>/dev/null || log "dbus-daemon не запустился, продолжаем без него"
+dbus-daemon --system --fork 2>/dev/null || log "dbus unavailable; continuing"
 
-# --- Звук: системный PulseAudio, best effort ---
 pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes 2>/dev/null \
-  && log "PulseAudio запущен" \
-  || log "PulseAudio НЕ запущен — звук в сессии, скорее всего, не будет работать"
+  && log "PulseAudio started" \
+  || log "PulseAudio unavailable; browser audio may not work"
 
-# --- KasmVNC ---
-# -disableBasicAuth: HTTP Basic Auth отключена осознанно — единственная точка
-#   доступа к контейнеру это Node.js-прокси внутри docker-сети (см. README).
-# -httpport 6901: веб-клиент и статика; WebSocket: /websockify на том же порту.
+# KasmVNC exposes HTTP and WebSocket on separate internal ports.
 vncserver :1 \
-  -geometry "${RESOLUTION}" \
+  -geometry "${RESOLUTION:-1280x800}" \
   -depth 24 \
   -dpi 96 \
   -httpport 6901 \
   -websocketPort 5901 \
+  -sslOnly 0 \
   -disableBasicAuth \
   > /var/log/nexus-vnc.log 2>&1 &
 VNC_PID=$!
 
-# Ждём, пока веб-порт KasmVNC начнёт слушать
-for i in $(seq 1 60); do
-  if timeout 1 bash -c "</dev/tcp/127.0.0.1/6901" 2>/dev/null; then
-    log "KasmVNC готов на порту 6901"
+VNC_READY=0
+for i in $(seq 1 90); do
+  if timeout 1 bash -c "</dev/tcp/127.0.0.1/6901" 2>/dev/null \
+    && timeout 1 bash -c "</dev/tcp/127.0.0.1/5901" 2>/dev/null; then
+    log "KasmVNC HTTP and WebSocket are ready"
+    VNC_READY=1
     break
   fi
   sleep 1
 done
+if [ "$VNC_READY" -ne 1 ]; then
+  log "KasmVNC did not open its ports; last log lines:"
+  tail -n 80 /var/log/nexus-vnc.log 2>/dev/null || true
+  exit 1
+fi
 
-# --- Chromium (наш браузер: политики + тема + стартовая страница NEXUS) ---
+# One public container port: HTTP -> 6901, WebSocket -> 5901.
+nginx -t || exit 1
+nginx -g "daemon off;" &
+NGINX_PID=$!
+
+GATEWAY_READY=0
+for i in $(seq 1 30); do
+  if timeout 1 bash -c "</dev/tcp/127.0.0.1/8080" 2>/dev/null; then
+    log "NEXUS gateway is ready on port 8080"
+    GATEWAY_READY=1
+    break
+  fi
+  sleep 1
+done
+if [ "$GATEWAY_READY" -ne 1 ]; then
+  log "Nginx gateway did not open port 8080"
+  exit 1
+fi
+
 /opt/nexus/start-browser.sh &
 CHROME_PID=$!
-
-log "Контейнер запущен. Ожидание завершения процессов."
-wait "$CHROME_PID" "$VNC_PID"
+log "NEXUS browser container started"
+wait "$CHROME_PID" "$VNC_PID" "$NGINX_PID"
 EXIT_CODE=$?
-log "Основной процесс завершился с кодом $EXIT_CODE. Контейнер останавливается."
+log "Main process exited with code $EXIT_CODE"
 exit "$EXIT_CODE"
