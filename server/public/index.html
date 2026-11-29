@@ -108,6 +108,14 @@
         <div class="metric-value" id="account-id">—</div>
       </div>
       <div class="metric">
+        <div class="metric-label">Аккаунт создан</div>
+        <div class="metric-value" id="account-created">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Последний вход</div>
+        <div class="metric-value" id="last-login">—</div>
+      </div>
+      <div class="metric">
         <div class="metric-label">Текущий тариф</div>
         <div class="metric-value" id="plan">Free</div>
       </div>
@@ -171,6 +179,8 @@
     $("profile-name").textContent = account.name || "Пользователь NEXUS";
     $("profile-email").textContent = account.email || ("Вход через " + account.provider);
     $("account-id").textContent = account.id || "—";
+    $("account-created").textContent = formatDate(account.createdAt);
+    $("last-login").textContent = formatDate(account.lastLoginAt);
     const avatar = $("avatar");
     if (account.avatarUrl) {
       avatar.src = account.avatarUrl;
