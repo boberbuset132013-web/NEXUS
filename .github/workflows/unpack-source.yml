@@ -1,0 +1,67 @@
+name: Unpack NEXUS source
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract source archive
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          archive = Path("nexus.zip")
+          if not archive.is_file():
+              raise SystemExit("nexus.zip was not found in the repository")
+
+          written = []
+          with ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  if info.is_dir():
+                      continue
+                  parts = PurePosixPath(info.filename).parts
+                  if parts and parts[0] == "nexus":
+                      parts = parts[1:]
+                  if not parts:
+                      continue
+                  # Preserve the project README separately; the repository root README
+                  # will be the deployment guide for the Cloudflare Worker.
+                  if parts == ("README.md",):
+                      parts = ("docs", "README-local.md")
+                  target = Path(*parts)
+                  if target.is_absolute() or ".." in target.parts:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(zf.read(info.filename))
+                  written.append(str(target))
+
+          print(f"Extracted {len(written)} files")
+          for name in written:
+              print(name)
+          PY
+
+      - name: Commit unpacked source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add browser docs scripts server docker-compose.yml .env.example .gitignore
+          if git diff --cached --quiet; then
+            echo "No extracted file changes to commit."
+            exit 0
+          fi
+          git commit -m "Unpack NEXUS source files"
+          git push
