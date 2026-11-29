@@ -3,56 +3,258 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>NEXUS — удалённый браузер</title>
+<meta name="theme-color" content="#0b1020">
+<title>NEXUS — аккаунт и браузер</title>
 <style>
-  :root { --bg:#0d0f14; --panel:#16181f; --accent:#4f7cff; --text:#ebeef5; --muted:#8d94a6; }
-  * { margin:0; padding:0; box-sizing:border-box; }
+  :root {
+    color-scheme: dark;
+    --bg:#0b1020; --panel:rgba(21,29,51,.88); --panel2:#111a30;
+    --accent:#6d8cff; --accent2:#9a73ff; --text:#f4f6ff; --muted:#a7b0ca;
+    --line:rgba(157,177,255,.16); --green:#80e0bd; --red:#ff858c;
+  }
+  * { box-sizing:border-box; }
   body {
-    background: radial-gradient(900px 500px at 50% -10%, #1a2030 0%, var(--bg) 60%);
-    color: var(--text);
-    font-family: "Segoe UI", Roboto, Arial, sans-serif;
-    min-height: 100vh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; padding: 24px; text-align: center;
+    margin:0; min-height:100vh; padding:36px 18px;
+    display:flex; justify-content:center; align-items:center;
+    color:var(--text); font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;
+    background:
+      radial-gradient(ellipse at 15% 10%,rgba(76,104,214,.28),transparent 42%),
+      radial-gradient(ellipse at 90% 85%,rgba(118,63,190,.2),transparent 40%),
+      var(--bg);
   }
-  .logo { font-size: 40px; font-weight: 700; letter-spacing: 8px; }
-  .logo span { color: var(--accent); }
-  .tagline { color: var(--muted); margin: 8px 0 40px; font-size: 15px; }
+  .shell { width:min(760px,100%); }
+  .brand { text-align:center; margin-bottom:28px; }
+  .logo { font-size:42px; font-weight:850; letter-spacing:9px; }
+  .logo span { color:#91a7ff; }
+  .tagline { margin:9px auto 0; max-width:580px; color:var(--muted); line-height:1.55; }
+  .panel {
+    background:linear-gradient(145deg,rgba(26,36,63,.96),rgba(15,22,41,.97));
+    border:1px solid var(--line); border-radius:22px; padding:26px;
+    box-shadow:0 24px 80px rgba(0,0,0,.34);
+  }
+  h1,h2,p { margin-top:0; }
+  h1 { font-size:22px; margin-bottom:8px; }
+  h2 { font-size:17px; margin-bottom:8px; }
+  .muted { color:var(--muted); line-height:1.55; }
+  .auth-buttons { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px; }
   button {
-    background: var(--accent); color: #fff; border: none; border-radius: 12px;
-    padding: 16px 40px; font-size: 17px; cursor: pointer;
+    border:1px solid transparent; border-radius:12px; padding:14px 18px;
+    font:600 15px inherit; cursor:pointer; transition:transform .15s,opacity .15s,border-color .15s;
   }
-  button:disabled { opacity: .5; cursor: wait; }
-  .status { margin-top: 20px; font-size: 14px; color: var(--muted); max-width: 480px; white-space: pre-wrap; }
-  .status.error { color: #ff6b6b; }
-  .note { position: fixed; bottom: 16px; color: var(--muted); font-size: 12px; }
+  button:hover { transform:translateY(-1px); }
+  button:disabled { opacity:.48; cursor:wait; transform:none; }
+  .provider { color:white; background:#26345b; border-color:rgba(179,195,255,.18); }
+  .provider.github { background:#202531; }
+  .primary { color:#fff; background:linear-gradient(105deg,var(--accent),var(--accent2)); }
+  .secondary { background:#202a44; color:var(--text); border-color:var(--line); }
+  .account-head { display:flex; gap:15px; align-items:center; margin-bottom:20px; }
+  .avatar {
+    width:56px; height:56px; border-radius:50%; object-fit:cover;
+    background:#29385e; border:1px solid var(--line);
+  }
+  .profile-name { font-size:19px; font-weight:700; margin-bottom:4px; }
+  .profile-email { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .metric { background:rgba(8,13,27,.42); border:1px solid var(--line); border-radius:14px; padding:15px; min-width:0; }
+  .metric-label { font-size:12px; color:var(--muted); margin-bottom:7px; }
+  .metric-value { font-size:16px; font-weight:700; overflow-wrap:anywhere; }
+  .purchase-list { display:grid; gap:8px; margin-top:10px; }
+  .purchase { background:rgba(8,13,27,.36); border:1px solid var(--line); border-radius:11px; padding:11px 13px; }
+  .purchase small { display:block; color:var(--muted); margin-top:5px; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
+  .actions button { flex:1; min-width:180px; }
+  .status { min-height:22px; margin-top:16px; text-align:center; color:var(--muted); font-size:13px; white-space:pre-wrap; }
+  .status.error { color:var(--red); }
+  .foot { margin-top:18px; text-align:center; color:#7f8ba9; font-size:12px; line-height:1.5; }
+  [hidden] { display:none !important; }
+  @media(max-width:520px) {
+    body { padding:24px 13px; align-items:flex-start; }
+    .logo { font-size:35px; }
+    .panel { padding:20px; border-radius:18px; }
+    .auth-buttons,.grid { grid-template-columns:1fr; }
+    .actions { flex-direction:column; }
+    .actions button { width:100%; }
+  }
 </style>
 </head>
 <body>
-  <div class="logo">NEX<span>US</span></div>
-  <div class="tagline">Настоящий удалённый браузер: Chromium работает на сервере, а вы управляете им с любого устройства.</div>
-  <button id="open-browser">Открыть браузер</button>
-  <div class="status" id="status"></div>
-  <div class="note">Прототип. Сессия живёт ограниченное время и автоматически удаляется.</div>
+<main class="shell">
+  <header class="brand">
+    <div class="logo">NEX<span>US</span></div>
+    <p class="tagline">Ваш аккаунт, подписка и покупки — сохраняются на сервере и доступны с разных устройств.</p>
+  </header>
+
+  <section class="panel" id="signed-out">
+    <h1>Создайте аккаунт или войдите</h1>
+    <p class="muted">Вход нужен, чтобы NEXUS мог сохранять ваш тариф, срок подписки и купленные возможности.</p>
+    <div class="auth-buttons">
+      <button class="provider" id="google-login" type="button">Продолжить с Google</button>
+      <button class="provider github" id="github-login" type="button">Продолжить с GitHub</button>
+    </div>
+  </section>
+
+  <section class="panel" id="signed-in" hidden>
+    <div class="account-head">
+      <img class="avatar" id="avatar" alt="" hidden>
+      <div>
+        <div class="profile-name" id="profile-name">Аккаунт NEXUS</div>
+        <div class="profile-email" id="profile-email"></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="metric">
+        <div class="metric-label">Текущий тариф</div>
+        <div class="metric-value" id="plan">Free</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Статус подписки</div>
+        <div class="metric-value" id="sub-status">Активна</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Подписка началась</div>
+        <div class="metric-value" id="sub-start">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Действует до</div>
+        <div class="metric-value" id="sub-end">Без срока</div>
+      </div>
+    </div>
+
+    <div style="margin-top:22px">
+      <h2>Купленные возможности</h2>
+      <p class="muted" id="no-purchases">Покупок пока нет.</p>
+      <div class="purchase-list" id="purchase-list"></div>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="open-browser" type="button">Открыть браузер NEXUS</button>
+      <button class="secondary" id="logout" type="button">Выйти из аккаунта</button>
+    </div>
+  </section>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <p class="foot">Учётная запись хранит профиль и данные подписки. Пароль Google или GitHub NEXUS не получает и не сохраняет.</p>
+</main>
 
 <script>
-  const btn = document.getElementById("open-browser");
-  const statusEl = document.getElementById("status");
-  btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    statusEl.classList.remove("error");
-    statusEl.textContent = "Создаю изолированную сессию Chromium… (первый запуск до 1–2 минут)";
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $("status");
+
+  function setStatus(message, isError) {
+    statusEl.textContent = message || "";
+    statusEl.classList.toggle("error", Boolean(isError));
+  }
+
+  function formatDate(value) {
+    if (!value) return "—";
+    const date = new Date(Number(value));
+    if (Number.isNaN(date.getTime())) return "—";
+    return new Intl.DateTimeFormat("ru-RU", { dateStyle:"medium", timeStyle:"short" }).format(date);
+  }
+
+  function planName(plan) {
+    return ({ free:"Free", pro:"Pro", pro_plus:"Pro+", custom:"Особый тариф" })[plan] || "Free";
+  }
+
+  function statusName(status) {
+    return ({ active:"Активна", expired:"Истекла", cancelled:"Отменена", pending:"Ожидает активации" })[status] || "Неизвестно";
+  }
+
+  function renderAccount(account) {
+    $("signed-out").hidden = true;
+    $("signed-in").hidden = false;
+    $("profile-name").textContent = account.name || "Пользователь NEXUS";
+    $("profile-email").textContent = account.email || ("Вход через " + account.provider);
+    const avatar = $("avatar");
+    if (account.avatarUrl) {
+      avatar.src = account.avatarUrl;
+      avatar.hidden = false;
+    } else {
+      avatar.removeAttribute("src");
+      avatar.hidden = true;
+    }
+
+    const sub = account.subscription || {};
+    $("plan").textContent = planName(account.effectivePlan || sub.plan);
+    $("sub-status").textContent = statusName(sub.status);
+    $("sub-start").textContent = formatDate(sub.startedAt);
+    $("sub-end").textContent = sub.expiresAt ? formatDate(sub.expiresAt) : "Без срока";
+
+    const list = $("purchase-list");
+    list.replaceChildren();
+    const purchases = Array.isArray(account.purchases) ? account.purchases : [];
+    $("no-purchases").hidden = purchases.length > 0;
+    for (const item of purchases) {
+      const card = document.createElement("div");
+      card.className = "purchase";
+      const title = document.createElement("strong");
+      title.textContent = item.title || "Покупка NEXUS";
+      const details = document.createElement("small");
+      details.textContent = "Куплено: " + formatDate(item.purchasedAt) +
+        (item.expiresAt ? " · До: " + formatDate(item.expiresAt) : " · Без срока");
+      card.append(title, details);
+      list.append(card);
+    }
+  }
+
+  async function loadAccount() {
     try {
-      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
-      statusEl.textContent = "Сессия готова. Перенаправляю…";
+      const response = await fetch("/api/account", { cache:"no-store", credentials:"same-origin" });
+      const data = await response.json();
+      if (data.authenticated && data.account) renderAccount(data.account);
+      else {
+        $("signed-in").hidden = true;
+        $("signed-out").hidden = false;
+      }
+    } catch (error) {
+      setStatus("Не удалось загрузить аккаунт: " + error.message, true);
+    }
+  }
+
+  $("google-login").addEventListener("click", () => { window.location.href = "/auth/google/start"; });
+  $("github-login").addEventListener("click", () => { window.location.href = "/auth/github/start"; });
+
+  $("open-browser").addEventListener("click", async () => {
+    const button = $("open-browser");
+    button.disabled = true;
+    setStatus("Запускаю браузер Chromium… Первый запуск может занять до 1–2 минут.");
+    try {
+      const response = await fetch("/api/session", {
+        method:"POST", credentials:"same-origin",
+        headers:{ "Content-Type":"application/json" }, body:"{}"
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+      setStatus("Браузер готов. Открываю…");
       window.location.href = data.url;
-    } catch (e) {
-      statusEl.classList.add("error");
-      statusEl.textContent = "Ошибка: " + e.message;
-      btn.disabled = false;
+    } catch (error) {
+      setStatus("Не удалось открыть браузер: " + error.message, true);
+      button.disabled = false;
     }
   });
+
+  $("logout").addEventListener("click", async () => {
+    $("logout").disabled = true;
+    try {
+      const response = await fetch("/api/logout", {
+        method:"POST", credentials:"same-origin",
+        headers:{ "Content-Type":"application/json" }, body:"{}"
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      $("signed-in").hidden = true;
+      $("signed-out").hidden = false;
+      setStatus("Вы вышли из аккаунта.");
+    } catch (error) {
+      setStatus("Не удалось выйти: " + error.message, true);
+    } finally {
+      $("logout").disabled = false;
+    }
+  });
+
+  const authError = new URLSearchParams(location.search).get("auth_error");
+  if (authError) setStatus(authError, true);
+  loadAccount();
 </script>
 </body>
 </html>
