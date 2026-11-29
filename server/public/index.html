@@ -104,6 +104,10 @@
 
     <div class="grid">
       <div class="metric">
+        <div class="metric-label">ID аккаунта</div>
+        <div class="metric-value" id="account-id">—</div>
+      </div>
+      <div class="metric">
         <div class="metric-label">Текущий тариф</div>
         <div class="metric-value" id="plan">Free</div>
       </div>
@@ -166,6 +170,7 @@
     $("signed-in").hidden = false;
     $("profile-name").textContent = account.name || "Пользователь NEXUS";
     $("profile-email").textContent = account.email || ("Вход через " + account.provider);
+    $("account-id").textContent = account.id || "—";
     const avatar = $("avatar");
     if (account.avatarUrl) {
       avatar.src = account.avatarUrl;
