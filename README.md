@@ -1,13 +1,13 @@
-# NEXUS — удалённый браузер (прототип)
+# NEXUS — аккаунт и удалённый браузер (прототип)
 
-NEXUS запускает Chromium в отдельном Linux-контейнере. Пользователь управляет браузером через веб-интерфейс KasmVNC, а HTTP и WebSocket проходят через Cloudflare Worker.
+Текущая бесплатная сборка NEXUS разворачивает веб-интерфейс, регистрацию через Google/GitHub и серверное хранение аккаунтов/подписок. Исходники удалённого Chromium + KasmVNC сохранены в репозитории, но контейнерный браузер пока отключён в бесплатной Cloudflare-конфигурации.
 
 ## Состав
 
-- `cloudflare/worker.js` — Worker и Durable Objects: создание сессий, проверка токена, проксирование HTTP/WebSocket.
-- `browser/` — образ Chromium + KasmVNC; Nginx объединяет два порта KasmVNC в один порт 8080.
-- `server/` — альтернативный локальный Node.js backend для своего Docker-хоста.
-- `wrangler.jsonc` — Cloudflare Worker, Durable Objects и контейнерный образ.
+- `cloudflare/worker.js` — Worker, OAuth через Google/GitHub, профиль, подписки и Durable Object-хранилище.
+- `browser/` — подготовленный образ Chromium + KasmVNC; пока не подключён к бесплатному Worker.
+- `server/` — альтернативный локальный Node.js backend для собственного Docker-хоста.
+- `wrangler.jsonc` — бесплатная конфигурация Worker и SQLite Durable Object без Cloudflare Containers.
 - `docs/AUTH_SETUP.md` — настройка входа через Google/GitHub и администрирование подписок.
 - `nexus.zip` — исходный ZIP, сохранён без изменения.
 - `docs/CHECKLIST.md` — исходный чек-лист проверки.
@@ -23,7 +23,7 @@ NEXUS запускает Chromium в отдельном Linux-контейнер
 5. Укажи **Deploy command**: `npx wrangler deploy`.
 6. Сохрани настройки и проверь успешный production Build после нового push в `main`.
 
-Для production-ветки Cloudflare Workers Builds выполняет `wrangler deploy`: собирает Docker-образ из `browser/Dockerfile`, загружает его в Cloudflare Container Registry и разворачивает Worker. Не подменяй команду на `wrangler versions upload` — она не публикует новые контейнерные образы. Preview-ветки также не следует считать полноценным контейнерным деплоем.
+Для текущей бесплатной версии `wrangler deploy` публикует Worker, статические файлы и SQLite Durable Object с аккаунтами. Конфигурация намеренно не включает Cloudflare Containers: из-за этого деплой не должен обращаться к платному Containers API. После успешного деплоя проверь `/api/health`: для текущего режима значение `backend` будет `accounts-only`.
 
 ## Аккаунты и подписки
 
