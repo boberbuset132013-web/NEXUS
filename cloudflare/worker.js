@@ -64,7 +64,7 @@ async function managerRequest(env, path, body) {
 async function pkceChallenge(verifier) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const binary = Array.from(new Uint8Array(digest), (byte) => String.fromCharCode(byte)).join("");
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
 }
 
 function cookieValue(request, name) {
