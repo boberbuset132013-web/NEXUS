@@ -51,6 +51,223 @@ async function internalSessionRequest(stub, path, body) {
   });
 }
 
+
+const AUTH_COOKIE = "nexus_auth";
+const AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+async function managerRequest(env, path, body) {
+  const id = env.SESSION_MANAGER.idFromName("global");
+  return internalSessionRequest(env.SESSION_MANAGER.get(id), path, body);
+}
+
+function cookieValue(request, name) {
+  return getCookie(request, name);
+}
+
+function accountCookie(token, maxAge) {
+  return AUTH_COOKIE + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge;
+}
+
+function oauthStateCookie(provider, state) {
+  return "nexus_oauth_" + provider + "=" + state + "; Path=/auth/" + provider + "/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600";
+}
+
+function clearOAuthStateCookie(provider) {
+  return "nexus_oauth_" + provider + "=; Path=/auth/" + provider + "/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
+}
+
+function publicAccount(user) {
+  const subscription = { ...(user.subscription || {}) };
+  if (subscription.status === "active" && subscription.expiresAt && subscription.expiresAt <= Date.now()) {
+    subscription.status = "expired";
+  }
+  const effectivePlan = subscription.status === "active" ? (subscription.plan || "free") : "free";
+  return {
+    id: user.id,
+    name: user.name || "Пользователь NEXUS",
+    email: user.email || null,
+    avatarUrl: user.avatarUrl || null,
+    provider: user.provider,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
+    loginCount: user.loginCount || 0,
+    subscription,
+    effectivePlan,
+    purchases: Array.isArray(user.purchases) ? user.purchases : [],
+  };
+}
+
+async function getSignedInAccount(request, env) {
+  const token = cookieValue(request, AUTH_COOKIE);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const response = await managerRequest(env, "/account/me", { tokenHash: await hashText(token) });
+  if (!response.ok) return null;
+  const data = await response.json();
+  return data.account || null;
+}
+
+async function startOAuth(request, env, provider) {
+  const clientId = provider === "google" ? env.GOOGLE_CLIENT_ID : env.GITHUB_CLIENT_ID;
+  if (!clientId) return json({ error: "Вход через " + provider + " ещё не настроен. Не добавлен Client ID." }, 503);
+
+  const state = randomHex(32);
+  const saved = await managerRequest(env, "/oauth/state", {
+    provider,
+    state,
+    expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
+  });
+  if (!saved.ok) return json({ error: "Не удалось начать регистрацию." }, 503);
+
+  const callback = new URL(request.url).origin + "/auth/" + provider + "/callback";
+  const authorization = new URL(provider === "google"
+    ? "https://accounts.google.com/o/oauth2/v2/auth"
+    : "https://github.com/login/oauth/authorize");
+  authorization.searchParams.set("client_id", clientId);
+  authorization.searchParams.set("redirect_uri", callback);
+  authorization.searchParams.set("response_type", "code");
+  authorization.searchParams.set("state", state);
+
+  if (provider === "google") {
+    authorization.searchParams.set("scope", "openid email profile");
+    authorization.searchParams.set("prompt", "select_account");
+  } else {
+    authorization.searchParams.set("scope", "read:user user:email");
+  }
+
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: authorization.toString(),
+      "set-cookie": oauthStateCookie(provider, state),
+      "cache-control": "no-store",
+    },
+  });
+}
+
+async function completeOAuth(request, env, provider) {
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state") || "";
+  const cookieState = cookieValue(request, "nexus_oauth_" + provider);
+  const clearCookie = clearOAuthStateCookie(provider);
+  if (!state || !cookieState || state !== cookieState || !/^[a-f0-9]{64}$/.test(state)) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: "/?auth_error=" + encodeURIComponent("Проверка входа не пройдена. Попробуйте ещё раз."), "set-cookie": clearCookie },
+    });
+  }
+  if (url.searchParams.get("error")) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: "/?auth_error=" + encodeURIComponent("Вход отменён."), "set-cookie": clearCookie },
+    });
+  }
+
+  try {
+    const code = url.searchParams.get("code");
+    if (!code) throw new Error("Провайдер не вернул код входа.");
+    const callback = url.origin + "/auth/" + provider + "/callback";
+    let profile;
+
+    if (provider === "google") {
+      if (!env.GOOGLE_CLIENT_SECRET) throw new Error("Не настроен Google Client Secret.");
+      const form = new URLSearchParams({
+        code,
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: callback,
+        grant_type: "authorization_code",
+      });
+      const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form,
+        signal: AbortSignal.timeout(10000),
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) throw new Error("Google не подтвердил вход.");
+      const userResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+        headers: { authorization: "Bearer " + tokenData.access_token },
+        signal: AbortSignal.timeout(10000),
+      });
+      profile = await userResponse.json();
+      if (!userResponse.ok || !profile.sub || profile.email_verified !== true) {
+        throw new Error("Не удалось подтвердить Google-аккаунт и его email.");
+      }
+      profile.id = String(profile.sub);
+      profile.name = profile.name || profile.email;
+      profile.avatarUrl = profile.picture || null;
+    } else {
+      if (!env.GITHUB_CLIENT_SECRET) throw new Error("Не настроен GitHub Client Secret.");
+      const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({
+          client_id: env.GITHUB_CLIENT_ID,
+          client_secret: env.GITHUB_CLIENT_SECRET,
+          code,
+          redirect_uri: callback,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) throw new Error("GitHub не подтвердил вход.");
+      const headers = {
+        authorization: "Bearer " + tokenData.access_token,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "NEXUS",
+      };
+      const userResponse = await fetch("https://api.github.com/user", { headers, signal: AbortSignal.timeout(10000) });
+      profile = await userResponse.json();
+      if (!userResponse.ok || !profile.id) throw new Error("Не удалось получить GitHub-профиль.");
+
+      let email = profile.email || null;
+      if (!email) {
+        const emailsResponse = await fetch("https://api.github.com/user/emails", { headers, signal: AbortSignal.timeout(10000) });
+        if (emailsResponse.ok) {
+          const emails = await emailsResponse.json();
+          const verified = Array.isArray(emails) ? emails.find((item) => item.primary && item.verified) : null;
+          email = verified ? verified.email : null;
+        }
+      }
+      profile.id = String(profile.id);
+      profile.email = email;
+      profile.name = profile.name || profile.login || email;
+      profile.avatarUrl = profile.avatar_url || null;
+    }
+
+    const authToken = randomHex(32);
+    const saved = await managerRequest(env, "/oauth/complete", {
+      state,
+      provider,
+      profile: {
+        id: String(profile.id),
+        name: String(profile.name || "Пользователь NEXUS").slice(0, 120),
+        email: profile.email ? String(profile.email).slice(0, 254) : null,
+        avatarUrl: profile.avatarUrl ? String(profile.avatarUrl).slice(0, 1000) : null,
+      },
+      authTokenHash: await hashText(authToken),
+      authExpiresAt: Date.now() + AUTH_TTL_MS,
+    });
+    if (!saved.ok) throw new Error("Не удалось сохранить аккаунт. Повторите вход.");
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: "/",
+        "set-cookie": [clearCookie, accountCookie(authToken, Math.floor(AUTH_TTL_MS / 1000))],
+        "cache-control": "no-store",
+      },
+    });
+  } catch (error) {
+    console.error("NEXUS OAuth error", provider, error);
+    return new Response(null, {
+      status: 302,
+      headers: { location: "/?auth_error=" + encodeURIComponent(error.message || "Ошибка входа."), "set-cookie": clearCookie },
+    });
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -59,14 +276,48 @@ export default {
       return json({ ok: true, service: "NEXUS", backend: "cloudflare-containers" });
     }
 
+    if (url.pathname === "/auth/google/start" && request.method === "GET") return startOAuth(request, env, "google");
+    if (url.pathname === "/auth/github/start" && request.method === "GET") return startOAuth(request, env, "github");
+    if (url.pathname === "/auth/google/callback" && request.method === "GET") return completeOAuth(request, env, "google");
+    if (url.pathname === "/auth/github/callback" && request.method === "GET") return completeOAuth(request, env, "github");
+
+    if (url.pathname === "/api/account" && request.method === "GET") {
+      const account = await getSignedInAccount(request, env);
+      return json({ authenticated: Boolean(account), account });
+    }
+
+    if (url.pathname === "/api/logout" && request.method === "POST") {
+      if (request.headers.get("origin") !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
+      const token = cookieValue(request, AUTH_COOKIE);
+      if (token && /^[a-f0-9]{64}$/.test(token)) {
+        await managerRequest(env, "/account/logout", { tokenHash: await hashText(token) });
+      }
+      return json({ ok: true }, 200, { "set-cookie": accountCookie("", 0), "cache-control": "no-store" });
+    }
+
+    if (url.pathname === "/api/admin/subscription" && request.method === "POST") {
+      const key = request.headers.get("x-nexus-admin-key") || "";
+      if (!env.NEXUS_ADMIN_KEY || key !== env.NEXUS_ADMIN_KEY) return json({ error: "Нет доступа." }, 403);
+      const body = await request.json().catch(() => null);
+      if (!body) return json({ error: "Некорректный JSON." }, 400);
+      const saved = await managerRequest(env, "/admin/subscription", body);
+      return new Response(await saved.text(), {
+        status: saved.status,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
-      if (origin !== url.origin) {
-        return json({ error: "Недопустимый источник запроса." }, 403);
-      }
+      if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
+      const account = await getSignedInAccount(request, env);
+      if (!account) return json({ error: "Сначала войдите в аккаунт NEXUS через Google или GitHub." }, 401);
       const managerId = env.SESSION_MANAGER.idFromName("global");
-      const managerRequest = new Request("https://nexus-manager.internal/create", request);
-      managerRequest.headers.set("x-nexus-public-origin", url.origin);
+      const managerRequest = new Request("https://nexus-manager.internal/create", {
+        method: "POST",
+        headers: { [INTERNAL_HEADER]: "1", "content-type": "application/json", "x-nexus-public-origin": url.origin },
+        body: JSON.stringify({ userId: account.id }),
+      });
       return env.SESSION_MANAGER.get(managerId).fetch(managerRequest);
     }
 
@@ -92,14 +343,164 @@ export default {
 
 export class SessionManager extends DurableObject {
   async fetch(request) {
+    if (!isInternal(request)) return new Response("Not found", { status: 404 });
     const url = new URL(request.url);
-    if (url.pathname !== "/create" || request.method !== "POST") {
-      return new Response("Not found", { status: 404 });
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    if (url.pathname === "/create") return this.createSession(request);
+    if (url.pathname === "/oauth/state") return this.saveOAuthState(request);
+    if (url.pathname === "/oauth/complete") return this.completeOAuth(request);
+    if (url.pathname === "/account/me") return this.getAccount(request);
+    if (url.pathname === "/account/logout") return this.logout(request);
+    if (url.pathname === "/admin/subscription") return this.setSubscription(request);
+    return new Response("Not found", { status: 404 });
+  }
+
+  async saveOAuthState(request) {
+    const body = await request.json().catch(() => ({}));
+    if (!["google", "github"].includes(body.provider) || !/^[a-f0-9]{64}$/.test(body.state || "")) {
+      return json({ error: "Некорректное состояние OAuth." }, 400);
     }
-    return this.createSession(request);
+    await this.ctx.storage.put("oauth:" + body.state, {
+      provider: body.provider,
+      expiresAt: Math.min(Number(body.expiresAt) || 0, Date.now() + OAUTH_STATE_TTL_MS),
+    });
+    return json({ ok: true });
+  }
+
+  async completeOAuth(request) {
+    const body = await request.json().catch(() => ({}));
+    const profile = body.profile || {};
+    if (!["google", "github"].includes(body.provider) ||
+        !/^[a-f0-9]{64}$/.test(body.state || "") ||
+        !/^[a-f0-9]{64}$/.test(body.authTokenHash || "") ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(String(profile.id || ""))) {
+      return json({ error: "Данные аккаунта некорректны." }, 400);
+    }
+
+    const now = Date.now();
+    const result = await this.ctx.storage.transaction(async (txn) => {
+      const stateKey = "oauth:" + body.state;
+      const stateRecord = await txn.get(stateKey);
+      if (!stateRecord || stateRecord.provider !== body.provider || stateRecord.expiresAt <= now) {
+        await txn.delete(stateKey);
+        return { error: "Срок проверки входа истёк. Попробуйте войти снова.", status: 403 };
+      }
+      await txn.delete(stateKey);
+
+      const userId = body.provider + ":" + String(profile.id);
+      const userKey = "user:" + userId;
+      const existing = await txn.get(userKey);
+      const user = existing || {
+        id: userId,
+        provider: body.provider,
+        name: profile.name || "Пользователь NEXUS",
+        email: profile.email || null,
+        avatarUrl: profile.avatarUrl || null,
+        createdAt: now,
+        lastLoginAt: now,
+        loginCount: 0,
+        subscription: {
+          plan: "free",
+          status: "active",
+          startedAt: now,
+          expiresAt: null,
+          features: [],
+          updatedAt: now,
+        },
+        purchases: [],
+      };
+      user.name = profile.name || user.name;
+      user.email = profile.email || user.email || null;
+      user.avatarUrl = profile.avatarUrl || user.avatarUrl || null;
+      user.lastLoginAt = now;
+      user.loginCount = (user.loginCount || 0) + 1;
+
+      await txn.put(userKey, user);
+      await txn.put("auth:" + body.authTokenHash, {
+        userId,
+        createdAt: now,
+        expiresAt: Math.min(Number(body.authExpiresAt) || now + AUTH_TTL_MS, now + AUTH_TTL_MS),
+      });
+      return { user };
+    });
+
+    if (result.error) return json({ error: result.error }, result.status);
+    return json({ ok: true, account: publicAccount(result.user) });
+  }
+
+  async getAccount(request) {
+    const body = await request.json().catch(() => ({}));
+    if (!/^[a-f0-9]{64}$/.test(body.tokenHash || "")) return json({ error: "Не авторизован." }, 401);
+    const authKey = "auth:" + body.tokenHash;
+    const auth = await this.ctx.storage.get(authKey);
+    if (!auth || auth.expiresAt <= Date.now()) {
+      if (auth) await this.ctx.storage.delete(authKey);
+      return json({ error: "Сессия входа истекла." }, 401);
+    }
+    const user = await this.ctx.storage.get("user:" + auth.userId);
+    if (!user) return json({ error: "Аккаунт не найден." }, 404);
+    if (!user.lastSeenAt || Date.now() - user.lastSeenAt > 60 * 60 * 1000) {
+      user.lastSeenAt = Date.now();
+      await this.ctx.storage.put("user:" + auth.userId, user);
+    }
+    return json({ account: publicAccount(user) });
+  }
+
+  async logout(request) {
+    const body = await request.json().catch(() => ({}));
+    if (body.tokenHash && /^[a-f0-9]{64}$/.test(body.tokenHash)) {
+      await this.ctx.storage.delete("auth:" + body.tokenHash);
+    }
+    return json({ ok: true });
+  }
+
+  async setSubscription(request) {
+    const body = await request.json().catch(() => ({}));
+    const userId = String(body.userId || "");
+    const plan = String(body.plan || "");
+    const status = String(body.status || "active");
+    const allowedPlans = ["free", "pro", "pro_plus", "custom"];
+    const allowedStatuses = ["active", "cancelled", "expired", "pending"];
+    if (!userId || userId.length > 160 || !allowedPlans.includes(plan) || !allowedStatuses.includes(status)) {
+      return json({ error: "Проверьте userId, plan и status." }, 400);
+    }
+    const user = await this.ctx.storage.get("user:" + userId);
+    if (!user) return json({ error: "Пользователь не найден." }, 404);
+
+    const startedAt = body.startedAt == null ? Date.now() : Number(body.startedAt);
+    const expiresAt = body.expiresAt == null ? null : Number(body.expiresAt);
+    if (!Number.isFinite(startedAt) || (expiresAt !== null && !Number.isFinite(expiresAt))) {
+      return json({ error: "Даты должны быть Unix-временем в миллисекундах." }, 400);
+    }
+    const features = Array.isArray(body.features)
+      ? body.features.filter((v) => typeof v === "string").slice(0, 50).map((v) => v.slice(0, 80))
+      : [];
+    const purchases = Array.isArray(body.purchases)
+      ? body.purchases.filter((v) => v && typeof v === "object").slice(0, 100).map((v) => ({
+          id: String(v.id || randomHex(8)).slice(0, 80),
+          title: String(v.title || "Покупка NEXUS").slice(0, 120),
+          purchasedAt: Number.isFinite(Number(v.purchasedAt)) ? Number(v.purchasedAt) : Date.now(),
+          expiresAt: v.expiresAt == null ? null : Number(v.expiresAt),
+        }))
+      : user.purchases || [];
+
+    user.subscription = {
+      plan,
+      status,
+      startedAt,
+      expiresAt,
+      features,
+      updatedAt: Date.now(),
+    };
+    user.purchases = purchases;
+    await this.ctx.storage.put("user:" + userId, user);
+    return json({ ok: true, account: publicAccount(user) });
   }
 
   async createSession(request) {
+    const body = await request.json().catch(() => ({}));
+    const userId = String(body.userId || "");
+    if (!userId || userId.length > 160) return json({ error: "Для создания браузера нужен аккаунт NEXUS." }, 401);
     const now = Date.now();
     const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
     const ipKey = await hashText(clientIp);
@@ -135,6 +536,7 @@ export class SessionManager extends DurableObject {
 
       await txn.put(sessionKey, {
         sessionId,
+        userId,
         ipKey,
         createdAt: now,
         expiresAt: now + SESSION_MAX_LIFETIME_MS,
@@ -166,6 +568,7 @@ export class SessionManager extends DurableObject {
 
       await this.ctx.storage.put(sessionKey, {
         sessionId,
+        userId,
         ipKey,
         createdAt: now,
         expiresAt: now + SESSION_MAX_LIFETIME_MS,
