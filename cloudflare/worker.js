@@ -71,6 +71,13 @@ function cookieValue(request, name) {
   return getCookie(request, name);
 }
 
+function fixedTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let difference = 0;
+  for (let index = 0; index < a.length; index++) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return difference === 0;
+}
+
 function accountCookie(token, maxAge) {
   return AUTH_COOKIE + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge;
 }
@@ -97,6 +104,7 @@ function publicAccount(user) {
     provider: user.provider,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
+    lastSeenAt: user.lastSeenAt || user.lastLoginAt,
     loginCount: user.loginCount || 0,
     subscription,
     effectivePlan,
@@ -301,7 +309,7 @@ export default {
 
     if (url.pathname === "/api/account" && request.method === "GET") {
       const account = await getSignedInAccount(request, env);
-      return json({ authenticated: Boolean(account), account });
+      return json({ authenticated: Boolean(account), account }, 200, { "cache-control": "no-store" });
     }
 
     if (url.pathname === "/api/logout" && request.method === "POST") {
@@ -315,7 +323,7 @@ export default {
 
     if (url.pathname === "/api/admin/subscription" && request.method === "POST") {
       const key = request.headers.get("x-nexus-admin-key") || "";
-      if (!env.NEXUS_ADMIN_KEY || key !== env.NEXUS_ADMIN_KEY) return json({ error: "Нет доступа." }, 403);
+      if (!env.NEXUS_ADMIN_KEY || !fixedTimeEqual(key, env.NEXUS_ADMIN_KEY)) return json({ error: "Нет доступа." }, 403);
       const body = await request.json().catch(() => null);
       if (!body) return json({ error: "Некорректный JSON." }, 400);
       const saved = await managerRequest(env, "/admin/subscription", body);
@@ -384,10 +392,15 @@ export class SessionManager extends DurableObject {
     if (typeof body.codeVerifier !== "string" || body.codeVerifier.length < 43 || body.codeVerifier.length > 128) {
       return json({ error: "Некорректный PKCE verifier." }, 400);
     }
+    const now = Date.now();
+    const oldStates = await this.ctx.storage.list({ prefix: "oauth:" });
+    for (const [key, value] of oldStates) {
+      if (!value || value.expiresAt <= now) await this.ctx.storage.delete(key);
+    }
     await this.ctx.storage.put("oauth:" + body.state, {
       provider: body.provider,
       codeVerifier: body.codeVerifier,
-      expiresAt: Math.min(Number(body.expiresAt) || 0, Date.now() + OAUTH_STATE_TTL_MS),
+      expiresAt: Math.min(Number(body.expiresAt) || 0, now + OAUTH_STATE_TTL_MS),
     });
     return json({ ok: true });
   }
@@ -452,6 +465,10 @@ export class SessionManager extends DurableObject {
       user.lastLoginAt = now;
       user.loginCount = (user.loginCount || 0) + 1;
 
+      const authRecords = await txn.list({ prefix: "auth:" });
+      for (const [authKey, authRecord] of authRecords) {
+        if (!authRecord || authRecord.expiresAt <= now) await txn.delete(authKey);
+      }
       await txn.put(userKey, user);
       await txn.put("auth:" + body.authTokenHash, {
         userId,
