@@ -317,7 +317,7 @@ export default {
     if ((url.pathname === "/api/account" || url.pathname === "/api/me") && request.method === "GET") {
       const account = await getSignedInAccount(request, env);
       const guestId = cookieValue(request, GUEST_COOKIE) || randomHex(16);
-      const planKey = account?.effectivePlan || "free";
+      const planKey = account?.effectivePlan === "pro_plus" ? "proplus" : (account?.effectivePlan || "free");
       const plan = PUBLIC_PLANS.find((item) => item.key === planKey) || PUBLIC_PLANS[0];
       const user = account ? { ...account, avatar: account.avatarUrl, plan: plan.key, planName: plan.name } : null;
       const headers = { "cache-control": "no-store" };
