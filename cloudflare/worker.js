@@ -59,8 +59,8 @@ const GUEST_COOKIE = "nexus_guest";
 const GUEST_TTL_SECONDS = 31536000;
 const PUBLIC_PLANS = [
   { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 30 минут", "Разрешение 1280×800", "С рекламой"] },
-  { key: "pro", name: "Pro", priceRub: 299, adFree: true, limits: { maxSessions: 2, sessionMinutes: 240, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 4 часов", "Разрешение 1600×900"] },
-  { key: "proplus", name: "Pro+", priceRub: 599, adFree: true, limits: { maxSessions: 4, sessionMinutes: 480, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 8 часов", "Разрешение 1920×1080"] },
+  { key: "pro", name: "Pro", priceRub: 250, adFree: true, limits: { maxSessions: 2, sessionMinutes: 240, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 4 часов", "Разрешение 1600×900"] },
+  { key: "proplus", name: "Pro+", priceRub: 499, adFree: true, limits: { maxSessions: 4, sessionMinutes: 480, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 8 часов", "Разрешение 1920×1080"] },
 ];
 
 async function managerRequest(env, path, body) {
