@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Личный кабинет — NEXUS</title>
+<link rel="icon" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Crect width="64" height="64" rx="14" fill="%230b0e14"/%3E%3Ctext x="32" y="45" font-family="Arial" font-size="36" font-weight="bold" fill="%234f7cff" text-anchor="middle"%3EN%3C/text%3E%3C/svg%3E'>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<nav class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="/">NEX<span>US</span></a>
+    <div class="nav-links">
+      <a href="/">Главная</a>
+      <a href="/pricing.html">Тарифы</a>
+      <a href="/account.html">Кабинет</a>
+    </div>
+    <div class="nav-right" id="nav-auth"></div>
+  </div>
+</nav>
+
+<section class="section" style="padding-top:48px">
+  <div class="container">
+
+    <div id="guest-view" class="card" style="max-width:520px;margin:40px auto;text-align:center">
+      <h2 style="margin-bottom:8px">Личный кабинет</h2>
+      <p class="muted" style="margin-bottom:22px">Войдите, чтобы сохранять покупки и подписку за аккаунтом.
+      Гость и Free имеют одинаковые возможности.</p>
+      <button class="btn btn-primary" id="guest-login">Войти через Google или GitHub</button>
+    </div>
+
+    <div id="account-view" class="hidden">
+      <div class="card">
+        <div class="profile-head">
+          <span id="acc-avatar"></span>
+          <div>
+            <h2 id="acc-name" style="font-size:24px"></h2>
+            <div class="row" style="margin-top:6px">
+              <span class="uid" id="acc-id"></span>
+              <span class="pill pill-active" id="acc-plan"></span>
+            </div>
+            <div class="muted small" id="acc-email" style="margin-top:4px"></div>
+          </div>
+          <div class="shell-spacer"></div>
+          <button class="btn btn-danger" id="logout">Выйти</button>
+        </div>
+      </div>
+
+      <div class="grid grid-2 mt">
+        <div class="card">
+          <h3 style="margin-bottom:16px">Подписка</h3>
+          <dl class="kv">
+            <dt>Тариф</dt><dd id="sub-plan"></dd>
+            <dt>Статус</dt><dd id="sub-status"></dd>
+            <dt>Начало</dt><dd id="sub-started"></dd>
+            <dt>Окончание</dt><dd id="sub-expires"></dd>
+          </dl>
+          <div class="row mt">
+            <button class="btn btn-primary" id="open-browser">Открыть браузер</button>
+            <button class="btn btn-danger hidden" id="cancel-sub">Отменить подписку</button>
+          </div>
+          <div class="status small muted" id="launch-status" style="margin-top:12px"></div>
+          <div class="notice notice-warn mt hidden" id="demo-note">
+            Локальный демо-режим: подписка активируется без списания. Это не настоящая покупка.
+          </div>
+          <div class="notice notice-warn mt hidden" id="billing-unavailable">
+            Оплата пока недоступна: платёжная система ещё не подключена.
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:16px">История покупок</h3>
+          <div id="purchases-empty" class="muted small">Покупок пока нет.</div>
+          <div class="table-wrap">
+            <table class="table hidden" id="purchases-table">
+              <thead><tr><th>Дата</th><th>Тариф</th><th>Сумма</th><th>Статус</th><th>Провайдер</th></tr></thead>
+              <tbody id="purchases-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt" id="buy-panel" style="display:none">
+        <h3 style="margin-bottom:6px">Оформление тарифа <span id="buy-plan-name"></span></h3>
+        <p class="muted small" id="buy-description" style="margin-bottom:16px">Покупка временно недоступна.</p>
+        <div class="row">
+          <button class="btn btn-primary" id="buy-confirm" disabled>Оплата недоступна</button>
+          <button class="btn btn-ghost" id="buy-cancel">Отмена</button>
+        </div>
+        <div class="status small" id="buy-status" style="margin-top:12px"></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <span>NEXUS — удалённый браузер. Прототип.</span>
+    <a href="/">На главную</a>
+  </div>
+</footer>
+
+<script src="/js/common.js"></script>
+<script src="/js/account.js"></script>
+</body>
+</html>
