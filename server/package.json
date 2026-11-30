@@ -1,16 +1,18 @@
 {
   "name": "nexus-server",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "NEXUS: менеджер сессий удалённых браузеров и WebSocket-прокси KasmVNC.",
+  "description": "NEXUS: удалённый браузер в Docker + аккаунты OAuth + тарифы и подписки.",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "check": "node --check src/index.js && node --check src/auth.js && node --check src/billing.js && node --check src/db.js && node --check src/plans.js && node --check src/sessions.js && node --check src/config.js && node --check src/ratelimit.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
+    "better-sqlite3": "^11.10.0",
     "dockerode": "^4.0.2",
     "express": "^4.19.2",
     "ws": "^8.18.0"
