@@ -26,15 +26,13 @@
     if (!grid) return;
     const planNames = { free: 'Free', pro: 'Pro', proplus: 'Pro+' };
     grid.innerHTML = plans.map((p) => {
-      const popular = p.key === 'pro' ? '<div class="plan-tag">Популярный</div>' : '';
       const current = me && me.plan === p.key
         ? '<div class="plan-current-tag">Ваш текущий тариф</div>' : '';
       const action = p.key === 'free'
         ? '<button class="btn" data-plan="free">Начать бесплатно</button>'
         : '<button class="btn btn-primary" data-plan="' + p.key + '">Выбрать ' + planNames[p.key] + '</button>';
       return `
-        <div class="card plan ${p.key === 'pro' ? 'plan-popular' : ''}">
-          ${popular}
+        <div class="card plan">
           <h3>${planNames[p.key]}</h3>
           ${current}
           <div class="plan-price">${p.priceRub === 0 ? '0 ₽' : p.priceRub + ' ₽'}<small>${p.priceRub === 0 ? ' навсегда' : ' / мес'}</small></div>
