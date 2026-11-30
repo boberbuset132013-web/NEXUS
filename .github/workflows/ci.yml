@@ -45,7 +45,9 @@ jobs:
           bash -n browser/rootfs/opt/nexus/start-browser.sh
 
       - name: Проверить Docker Compose
-        run: docker compose config --quiet
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
 
   docker-build:
     name: Сборка Docker-образов
