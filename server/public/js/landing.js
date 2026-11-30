@@ -10,7 +10,7 @@
     try {
       const s = await window.NEXUS.api('/api/session', { method: 'POST', body: '{}' });
       status.textContent = 'Сессия готова. Перенаправляю…';
-      window.location.href = s.shellUrl;
+      window.location.href = s.url || s.shellUrl;
     } catch (e) {
       status.textContent = 'Ошибка: ' + e.message;
       btn.disabled = false;
@@ -31,9 +31,7 @@
         ? '<div class="plan-current-tag">Ваш текущий тариф</div>' : '';
       const action = p.key === 'free'
         ? '<button class="btn" data-plan="free">Начать бесплатно</button>'
-        : (me && me.billingDemo
-          ? '<button class="btn btn-primary" data-plan="' + p.key + '">Демо: ' + planNames[p.key] + '</button>'
-          : '<button class="btn btn-primary" type="button" disabled title="Платёжная система ещё не подключена">Скоро</button>');
+        : '<button class="btn btn-primary" data-plan="' + p.key + '">Выбрать ' + planNames[p.key] + '</button>';
       return `
         <div class="card plan ${p.key === 'pro' ? 'plan-popular' : ''}">
           ${popular}

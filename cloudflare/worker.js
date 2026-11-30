@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
-const BROWSER_PORT = 8080;
+const BROWSER_PORT = 6901;
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const SESSION_MAX_LIFETIME_MS = 2 * 60 * 60 * 1000;
 const MAX_CONCURRENT_SESSIONS = 1;
@@ -55,6 +55,13 @@ async function internalSessionRequest(stub, path, body) {
 const AUTH_COOKIE = "nexus_auth";
 const AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const GUEST_COOKIE = "nexus_guest";
+const GUEST_TTL_SECONDS = 31536000;
+const PUBLIC_PLANS = [
+  { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 30 минут", "Разрешение 1280×800", "С рекламой"] },
+  { key: "pro", name: "Pro", priceRub: 299, adFree: true, limits: { maxSessions: 2, sessionMinutes: 240, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 4 часов", "Разрешение 1600×900"] },
+  { key: "proplus", name: "Pro+", priceRub: 599, adFree: true, limits: { maxSessions: 4, sessionMinutes: 480, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 8 часов", "Разрешение 1920×1080"] },
+];
 
 async function managerRequest(env, path, body) {
   const id = env.SESSION_MANAGER.idFromName("global");
@@ -302,17 +309,25 @@ export default {
       return json({ ok: true, service: "NEXUS", backend: env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only" });
     }
 
-    if (url.pathname === "/auth/google/start" && request.method === "GET") return startOAuth(request, env, "google");
-    if (url.pathname === "/auth/github/start" && request.method === "GET") return startOAuth(request, env, "github");
+    if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
+    if ((url.pathname === "/auth/github" || url.pathname === "/auth/github/start") && request.method === "GET") return startOAuth(request, env, "github");
     if (url.pathname === "/auth/google/callback" && request.method === "GET") return completeOAuth(request, env, "google");
     if (url.pathname === "/auth/github/callback" && request.method === "GET") return completeOAuth(request, env, "github");
 
-    if (url.pathname === "/api/account" && request.method === "GET") {
+    if ((url.pathname === "/api/account" || url.pathname === "/api/me") && request.method === "GET") {
       const account = await getSignedInAccount(request, env);
-      return json({ authenticated: Boolean(account), account }, 200, { "cache-control": "no-store" });
+      const guestId = cookieValue(request, GUEST_COOKIE) || randomHex(16);
+      const planKey = account?.effectivePlan || "free";
+      const plan = PUBLIC_PLANS.find((item) => item.key === planKey) || PUBLIC_PLANS[0];
+      const user = account ? { ...account, avatar: account.avatarUrl, plan: plan.key, planName: plan.name } : null;
+      const headers = { "cache-control": "no-store" };
+      if (!cookieValue(request, GUEST_COOKIE)) headers["set-cookie"] = GUEST_COOKIE + "=" + guestId + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" + GUEST_TTL_SECONDS;
+      return json({ authenticated: Boolean(account), account, user, guestId: account ? null : guestId, isGuest: !account, plan: plan.key, planName: plan.name, limits: plan.limits, adFree: plan.adFree, adsEnabled: !plan.adFree, oauth: { google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), github: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) }, billingDemo: false }, 200, headers);
     }
 
-    if (url.pathname === "/api/logout" && request.method === "POST") {
+    if (url.pathname === "/api/plans" && request.method === "GET") return json({ plans: PUBLIC_PLANS, billingDemo: false }, 200, { "cache-control": "public, max-age=300" });
+
+    if ((url.pathname === "/api/logout" || url.pathname === "/auth/logout") && request.method === "POST") {
       if (request.headers.get("origin") !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
       const token = cookieValue(request, AUTH_COOKIE);
       if (token && /^[a-f0-9]{64}$/.test(token)) {
@@ -336,16 +351,23 @@ export default {
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
       if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
+      if (!env.BROWSER_SESSIONS) return json({ error: "Сервис браузера ещё не подключён к этому Worker. Нужно развернуть Cloudflare Container." }, 503);
       const account = await getSignedInAccount(request, env);
-      if (!account) return json({ error: "Сначала войдите в аккаунт NEXUS через Google или GitHub." }, 401);
-      if (!env.BROWSER_SESSIONS) return json({ error: "Аккаунты и подписки работают, но сервер удалённого Chromium пока не подключён к бесплатной версии NEXUS." }, 503);
+      let guestId = cookieValue(request, GUEST_COOKIE);
+      const needsGuestCookie = !account && !/^[a-f0-9]{32}$/.test(guestId || "");
+      if (needsGuestCookie) guestId = randomHex(16);
+      const ownerId = account ? account.id : "guest:" + guestId;
       const managerId = env.SESSION_MANAGER.idFromName("global");
       const managerRequest = new Request("https://nexus-manager.internal/create", {
         method: "POST",
         headers: { [INTERNAL_HEADER]: "1", "content-type": "application/json", "x-nexus-public-origin": url.origin },
-        body: JSON.stringify({ userId: account.id }),
+        body: JSON.stringify({ userId: ownerId }),
       });
-      return env.SESSION_MANAGER.get(managerId).fetch(managerRequest);
+      const response = await env.SESSION_MANAGER.get(managerId).fetch(managerRequest);
+      if (!needsGuestCookie) return response;
+      const headers = new Headers(response.headers);
+      headers.append("set-cookie", GUEST_COOKIE + "=" + guestId + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" + GUEST_TTL_SECONDS);
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
 
     const match = url.pathname.match(/^\/s\/([a-f0-9]{12})(\/.*)?$/);
@@ -637,6 +659,7 @@ export class SessionManager extends DurableObject {
       return json({
         sessionId,
         url: browserUrl,
+        shellUrl: browserUrl,
         expiresInSec: Math.floor(SESSION_MAX_LIFETIME_MS / 1000),
         idleTimeoutSec: Math.floor(SESSION_IDLE_TIMEOUT_MS / 1000),
       });
@@ -783,7 +806,7 @@ export class NexusBrowser extends DurableObject {
     let lastError;
     for (let attempt = 0; attempt < 90; attempt++) {
       try {
-        const response = await port.fetch("http://container/health", {
+        const response = await port.fetch("http://container/", {
           signal: AbortSignal.timeout(2000),
         });
         await response.body?.cancel();
