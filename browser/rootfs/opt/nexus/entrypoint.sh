@@ -1,6 +1,6 @@
 #!/bin/bash
 # NEXUS: точка входа контейнера удалённого браузера.
-# Порядок: dbus -> pulseaudio (best effort) -> KasmVNC (Xvnc + веб) -> Chromium.
+# Порядок: dbus -> необязательный PulseAudio -> KasmVNC -> Chromium.
 log() { echo "[nexus] $*"; }
 
 export HOME=${HOME:-/root}
@@ -11,10 +11,14 @@ mkdir -p /run/dbus
 dbus-uuidgen --ensure
 dbus-daemon --system --fork 2>/dev/null || log "dbus-daemon не запустился, продолжаем без него"
 
-# --- Звук: системный PulseAudio, best effort ---
-pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes 2>/dev/null \
-  && log "PulseAudio запущен" \
-  || log "PulseAudio НЕ запущен — звук в сессии, скорее всего, не будет работать"
+# --- Звук по умолчанию выключен для экономии RAM/CPU ---
+if [[ "${BROWSER_AUDIO_ENABLED:-false}" == "true" || "${BROWSER_AUDIO_ENABLED:-false}" == "1" ]]; then
+  pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes 2>/dev/null \
+    && log "PulseAudio запущен" \
+    || log "PulseAudio НЕ запустился — продолжаем без звука"
+else
+  log "PulseAudio отключён (BROWSER_AUDIO_ENABLED=false)"
+fi
 
 # --- KasmVNC ---
 # -disableBasicAuth: HTTP Basic Auth отключена осознанно — единственная точка
