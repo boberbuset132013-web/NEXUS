@@ -134,19 +134,20 @@ router.post('/api/session', rateLimit({
     container = await docker.createContainer({
       Image: config.browserImage,
       name: `nexus-${id}`,
-      Env: [`RESOLUTION=${lim.resolution}`],
+      Env: [`RESOLUTION=${lim.resolution}`, `BROWSER_AUDIO_ENABLED=${config.browserAudioEnabled}`],
       Labels: {
         'nexus.session': id,
         'nexus.owner': ownerKey,
         'nexus.plan': planKey,
       },
       HostConfig: {
-        Memory: 2 * 1024 * 1024 * 1024,
-        NanoCpus: 2 * 1000000000,
+        Memory: config.browserMemoryMb * 1024 * 1024,
+        NanoCpus: Math.round(config.browserCpus * 1e9),
+        ShmSize: config.browserShmMb * 1024 * 1024,
         AutoRemove: true,
         NetworkMode: sessionNetworkName,
         SecurityOpt: ['no-new-privileges:true'],
-        PidsLimit: 512,
+        PidsLimit: config.browserPidsLimit,
         Init: true,
       },
     });
