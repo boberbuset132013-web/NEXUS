@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const BROWSER_PORT = 6901;
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const SESSION_MAX_LIFETIME_MS = 2 * 60 * 60 * 1000;
+const SESSION_MAX_LIFETIME_MS = 60 * 60 * 1000;
 const MAX_CONCURRENT_SESSIONS = 1;
 const CREATE_COOLDOWN_MS = 20 * 1000;
 const COOKIE_NAME = "nexus_session";
@@ -58,9 +58,9 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const GUEST_COOKIE = "nexus_guest";
 const GUEST_TTL_SECONDS = 31536000;
 const PUBLIC_PLANS = [
-  { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 30 минут", "Разрешение 1280×800", "С рекламой"] },
-  { key: "pro", name: "Pro", priceRub: 250, adFree: true, limits: { maxSessions: 2, sessionMinutes: 240, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 4 часов", "Разрешение 1600×900"] },
-  { key: "proplus", name: "Pro+", priceRub: 499, adFree: true, limits: { maxSessions: 4, sessionMinutes: 480, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 8 часов", "Разрешение 1920×1080"] },
+  { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 1 часа работы", "Автозавершение после 30 минут бездействия", "Разрешение 1280×800", "С рекламой"] },
+  { key: "pro", name: "Pro", priceRub: 250, adFree: true, limits: { maxSessions: 2, sessionMinutes: 360, idleMinutes: 25, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 6 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1600×900"] },
+  { key: "proplus", name: "Pro+", priceRub: 499, adFree: true, limits: { maxSessions: 4, sessionMinutes: 720, idleMinutes: 25, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 12 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1920×1080"] },
 ];
 
 async function managerRequest(env, path, body) {
@@ -579,6 +579,14 @@ export class SessionManager extends DurableObject {
     if (!userId || userId.length > 160) return json({ error: "Для создания браузера нужен аккаунт NEXUS." }, 401);
     if (!this.env.BROWSER_SESSIONS) return json({ error: "Сервер Chromium не подключён." }, 503);
     const now = Date.now();
+    const user = await this.ctx.storage.get("user:" + userId);
+    const subscription = user?.subscription || {};
+    const subscriptionActive = subscription.status === "active" && (!subscription.expiresAt || subscription.expiresAt > now);
+    const rawPlan = subscriptionActive ? String(subscription.plan || "free") : "free";
+    const planKey = rawPlan === "pro_plus" ? "proplus" : rawPlan;
+    const selectedPlan = PUBLIC_PLANS.find((item) => item.key === planKey) || PUBLIC_PLANS[0];
+    const sessionLifetimeMs = selectedPlan.limits.sessionMinutes * 60 * 1000;
+    const idleTimeoutMs = selectedPlan.limits.idleMinutes * 60 * 1000;
     const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
     const ipKey = await hashText(clientIp);
     const sessionId = randomHex(6);
@@ -616,8 +624,9 @@ export class SessionManager extends DurableObject {
         userId,
         ipKey,
         createdAt: now,
-        expiresAt: now + SESSION_MAX_LIFETIME_MS,
+        expiresAt: now + sessionLifetimeMs,
         status: "starting",
+        plan: selectedPlan.key,
       });
       return { ok: true };
     });
@@ -635,7 +644,8 @@ export class SessionManager extends DurableObject {
       const start = await internalSessionRequest(browserStub, "/__start", {
         sessionId,
         token,
-        expiresAt: now + SESSION_MAX_LIFETIME_MS,
+        expiresAt: now + sessionLifetimeMs,
+        idleTimeoutMs,
       });
 
       if (!start.ok) {
@@ -648,8 +658,9 @@ export class SessionManager extends DurableObject {
         userId,
         ipKey,
         createdAt: now,
-        expiresAt: now + SESSION_MAX_LIFETIME_MS,
+        expiresAt: now + sessionLifetimeMs,
         status: "active",
+        plan: selectedPlan.key,
       });
       await this.ctx.storage.put(`rate:${ipKey}`, now);
 
@@ -660,8 +671,9 @@ export class SessionManager extends DurableObject {
         sessionId,
         url: browserUrl,
         shellUrl: browserUrl,
-        expiresInSec: Math.floor(SESSION_MAX_LIFETIME_MS / 1000),
-        idleTimeoutSec: Math.floor(SESSION_IDLE_TIMEOUT_MS / 1000),
+        expiresInSec: Math.floor(sessionLifetimeMs / 1000),
+        idleTimeoutSec: Math.floor(idleTimeoutMs / 1000),
+        plan: selectedPlan.key,
       });
     } catch (error) {
       await this.ctx.storage.delete(sessionKey);
@@ -681,9 +693,10 @@ export class NexusBrowser extends DurableObject {
 
     // После перезапуска Durable Object восстанавливаем тайм-аут уже работающего контейнера.
     if (this.ctx.container?.running) {
-      void this.ctx.blockConcurrencyWhile(() =>
-        this.ctx.container.setInactivityTimeout(SESSION_IDLE_TIMEOUT_MS),
-      );
+      void this.ctx.blockConcurrencyWhile(async () => {
+        const session = await this.ctx.storage.get("session");
+        await this.ctx.container.setInactivityTimeout(session?.idleTimeoutMs || SESSION_IDLE_TIMEOUT_MS);
+      });
       this.observeExit();
     }
   }
@@ -767,6 +780,7 @@ export class NexusBrowser extends DurableObject {
       sessionId: body.sessionId,
       createdAt: Date.now(),
       expiresAt: Number(body.expiresAt) || Date.now() + SESSION_MAX_LIFETIME_MS,
+      idleTimeoutMs: Number(body.idleTimeoutMs) || SESSION_IDLE_TIMEOUT_MS,
     };
     await this.ctx.storage.put("session", session);
     await this.ctx.storage.setAlarm(session.expiresAt);
@@ -791,6 +805,8 @@ export class NexusBrowser extends DurableObject {
   async startAndWait() {
     const container = this.ctx.container;
     if (!container) throw new Error("Cloudflare Container binding отсутствует.");
+    const session = await this.ctx.storage.get("session");
+    const idleTimeoutMs = session?.idleTimeoutMs || SESSION_IDLE_TIMEOUT_MS;
 
     if (!container.running) {
       container.start({
@@ -800,7 +816,7 @@ export class NexusBrowser extends DurableObject {
       });
     }
     this.observeExit();
-    await container.setInactivityTimeout(SESSION_IDLE_TIMEOUT_MS);
+    await container.setInactivityTimeout(idleTimeoutMs);
 
     const port = container.getTcpPort(BROWSER_PORT);
     let lastError;
