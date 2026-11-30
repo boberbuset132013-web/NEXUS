@@ -120,7 +120,7 @@
     st.textContent = 'Создаю сессию…';
     try {
       const s = await window.NEXUS.api('/api/session', { method: 'POST', body: '{}' });
-      window.location.href = s.shellUrl;
+      window.location.href = s.url || s.shellUrl;
     } catch (e) {
       st.textContent = 'Ошибка: ' + e.message;
       this.disabled = false;
