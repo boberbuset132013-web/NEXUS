@@ -29,7 +29,7 @@ jobs:
           test -f /tmp/nexus-archive/nexus/docker-compose.yml
           test -f /tmp/nexus-archive/nexus/server/package.json
           test -f /tmp/nexus-archive/nexus/browser/Dockerfile
-          if find /tmp/nexus-archive/nexus -type f \\( -name '.env' -o -name '*.pem' -o -name '*.key' -o -name '*service-account*.json' \\) | grep -q .; then
+          if find /tmp/nexus-archive/nexus -type f \( -name '.env' -o -name '*.pem' -o -name '*.key' -o -name '*service-account*.json' \) | grep -q .; then
             echo "Possible secret file found; refusing to publish archive contents."
             exit 1
           fi
