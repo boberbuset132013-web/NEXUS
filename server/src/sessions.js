@@ -346,8 +346,11 @@ function startJanitor() {
   // TTL по тарифу: максимальная длительность сессии
   setInterval(() => {
     for (const [id, s] of live) {
-      const ttlMs = PLANS[s.plan].limits.sessionMinutes * 60 * 1000;
-      if (now() - s.createdAt > ttlMs) destroySession(id, `TTL (${s.plan})`);
+      const limits = PLANS[s.plan].limits;
+      const ttlMs = limits.sessionMinutes * 60 * 1000;
+      const idleMs = (limits.idleMinutes || 30) * 60 * 1000;
+      if (now() - s.createdAt >= ttlMs) destroySession(id, `TTL (${s.plan})`);
+      else if (now() - s.lastSeen >= idleMs) destroySession(id, `idle timeout (${s.plan})`);
     }
   }, 30000).unref();
 }

@@ -14,13 +14,15 @@ const PLANS = {
     adFree: false,
     limits: {
       maxSessions: 1,        // одновременных сессий
-      sessionMinutes: 30,    // длительность одной сессии
+      sessionMinutes: 60,    // длительность одной сессии
+      idleMinutes: 30,       // автозавершение после бездействия
       resolution: '1280x800',
     },
     features: [
       'Удалённый браузер Chromium',
       '1 сессия одновременно',
-      'Сессия до 30 минут',
+      'Сессия до 1 часа'
+      , 'Автозавершение после 30 минут бездействия',
       'Разрешение 1280×800',
       'С рекламой',
     ],
@@ -28,34 +30,38 @@ const PLANS = {
   pro: {
     key: 'pro',
     name: 'Pro',
-    priceRub: 299,
+    priceRub: 200,
     adFree: true,
     limits: {
       maxSessions: 2,
-      sessionMinutes: 240,
+      sessionMinutes: 360,
+      idleMinutes: 25,
       resolution: '1600x900',
     },
     features: [
       'Всё из Free, без рекламы',
       '2 сессии одновременно',
-      'Сессия до 4 часов',
+      'Сессия до 6 часов'
+      , 'Автозавершение после 25 минут бездействия',
       'Разрешение 1600×900',
     ],
   },
   proplus: {
     key: 'proplus',
     name: 'Pro+',
-    priceRub: 599,
+    priceRub: 399,
     adFree: true,
     limits: {
       maxSessions: 4,
-      sessionMinutes: 480,
+      sessionMinutes: 720,
+      idleMinutes: 25,
       resolution: '1920x1080',
     },
     features: [
       'Всё из Pro',
       '4 сессии одновременно',
-      'Сессия до 8 часов',
+      'Сессия до 12 часов'
+      , 'Автозавершение после 25 минут бездействия',
       'Разрешение 1920×1080',
     ],
   },

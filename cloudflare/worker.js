@@ -24,7 +24,7 @@ function randomHex(bytes = 16) {
 async function hashText(value) {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function isInternal(request) {
@@ -59,8 +59,8 @@ const GUEST_COOKIE = "nexus_guest";
 const GUEST_TTL_SECONDS = 31536000;
 const PUBLIC_PLANS = [
   { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 1 часа работы", "Автозавершение после 30 минут бездействия", "Разрешение 1280×800", "С рекламой"] },
-  { key: "pro", name: "Pro", priceRub: 250, adFree: true, limits: { maxSessions: 2, sessionMinutes: 360, idleMinutes: 25, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 6 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1600×900"] },
-  { key: "proplus", name: "Pro+", priceRub: 499, adFree: true, limits: { maxSessions: 4, sessionMinutes: 720, idleMinutes: 25, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 12 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1920×1080"] },
+  { key: "pro", name: "Pro", priceRub: 200, adFree: true, limits: { maxSessions: 2, sessionMinutes: 360, idleMinutes: 25, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 6 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1600×900"] },
+  { key: "proplus", name: "Pro+", priceRub: 399, adFree: true, limits: { maxSessions: 4, sessionMinutes: 720, idleMinutes: 25, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 12 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1920×1080"] },
 ];
 
 async function managerRequest(env, path, body) {
@@ -737,7 +737,7 @@ export class NexusBrowser extends DurableObject {
         status: 302,
         headers: {
           location,
-          "set-cookie": `${COOKIE_NAME}=${session.token}; Path=${prefix}/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.floor(SESSION_MAX_LIFETIME_MS / 1000)}`,
+          "set-cookie": `${COOKIE_NAME}=${session.token}; Path=${prefix}/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.max(0, Math.floor((session.expiresAt - Date.now()) / 1000))}`,
           "cache-control": "no-store",
         },
       });

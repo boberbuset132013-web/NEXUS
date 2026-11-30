@@ -84,8 +84,8 @@
 
   // House ads: собственные заглушки, место под будущую рекламную сеть.
   const ADS = [
-    { title: 'NEXUS Pro — без рекламы, сессии до 4 часов', url: '/pricing.html' },
-    { title: 'NEXUS Pro+ — максимум: 4 сессии и 8 часов', url: '/pricing.html' },
+    { title: 'NEXUS Pro — без рекламы, сессии до 6 часов', url: '/pricing.html' },
+    { title: 'NEXUS Pro+ — максимум: 4 сессии и 12 часов', url: '/pricing.html' },
     { title: 'Удалённый браузер с любого устройства — это NEXUS', url: '/' },
   ];
   function renderAd(slotId) {
