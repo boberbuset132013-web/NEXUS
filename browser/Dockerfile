@@ -19,14 +19,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         chromium \
         dbus-x11 \
         pulseaudio \
-        nginx \
         fonts-liberation \
         fonts-noto-core \
         fonts-noto-cjk \
         fonts-noto-color-emoji \
     && sed -i 's/^# *ru_RU.UTF-8 UTF-8/ru_RU.UTF-8 UTF-8/' /etc/locale.gen \
     && locale-gen \
-    && rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/lib/apt/lists/*
 
 # KasmVNC (веб-доступ к X-сессии по HTTP/WebSocket, порт 6901)
@@ -41,5 +39,5 @@ COPY rootfs/ /
 RUN chmod +x /opt/nexus/entrypoint.sh /opt/nexus/start-browser.sh \
     && mkdir -p /opt/nexus/downloads /home/nexus/.config/chromium
 
-EXPOSE 8080
+EXPOSE 6901
 ENTRYPOINT ["/opt/nexus/entrypoint.sh"]

@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - ".github/workflows/unpack-nexus.yml"
+      - "NEXUS-fixed-v0.3.zip"
   workflow_dispatch:
 
 permissions:
