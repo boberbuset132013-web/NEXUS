@@ -2,274 +2,122 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b1020">
-<title>NEXUS — аккаунт и браузер</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --bg:#0b1020; --panel:rgba(21,29,51,.88); --panel2:#111a30;
-    --accent:#6d8cff; --accent2:#9a73ff; --text:#f4f6ff; --muted:#a7b0ca;
-    --line:rgba(157,177,255,.16); --green:#80e0bd; --red:#ff858c;
-  }
-  * { box-sizing:border-box; }
-  body {
-    margin:0; min-height:100vh; padding:36px 18px;
-    display:flex; justify-content:center; align-items:center;
-    color:var(--text); font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;
-    background:
-      radial-gradient(ellipse at 15% 10%,rgba(76,104,214,.28),transparent 42%),
-      radial-gradient(ellipse at 90% 85%,rgba(118,63,190,.2),transparent 40%),
-      var(--bg);
-  }
-  .shell { width:min(760px,100%); }
-  .brand { text-align:center; margin-bottom:28px; }
-  .logo { font-size:42px; font-weight:850; letter-spacing:9px; }
-  .logo span { color:#91a7ff; }
-  .tagline { margin:9px auto 0; max-width:580px; color:var(--muted); line-height:1.55; }
-  .panel {
-    background:linear-gradient(145deg,rgba(26,36,63,.96),rgba(15,22,41,.97));
-    border:1px solid var(--line); border-radius:22px; padding:26px;
-    box-shadow:0 24px 80px rgba(0,0,0,.34);
-  }
-  h1,h2,p { margin-top:0; }
-  h1 { font-size:22px; margin-bottom:8px; }
-  h2 { font-size:17px; margin-bottom:8px; }
-  .muted { color:var(--muted); line-height:1.55; }
-  .auth-buttons { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px; }
-  button {
-    border:1px solid transparent; border-radius:12px; padding:14px 18px;
-    font:600 15px Segoe UI,Roboto,Arial,sans-serif; cursor:pointer; transition:transform .15s,opacity .15s,border-color .15s;
-  }
-  button:hover { transform:translateY(-1px); }
-  button:disabled { opacity:.48; cursor:wait; transform:none; }
-  .provider { color:white; background:#26345b; border-color:rgba(179,195,255,.18); }
-  .provider.github { background:#202531; }
-  .primary { color:#fff; background:linear-gradient(105deg,var(--accent),var(--accent2)); }
-  .secondary { background:#202a44; color:var(--text); border-color:var(--line); }
-  .account-head { display:flex; gap:15px; align-items:center; margin-bottom:20px; }
-  .avatar {
-    width:56px; height:56px; border-radius:50%; object-fit:cover;
-    background:#29385e; border:1px solid var(--line);
-  }
-  .profile-name { font-size:19px; font-weight:700; margin-bottom:4px; }
-  .profile-email { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
-  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-  .metric { background:rgba(8,13,27,.42); border:1px solid var(--line); border-radius:14px; padding:15px; min-width:0; }
-  .metric-label { font-size:12px; color:var(--muted); margin-bottom:7px; }
-  .metric-value { font-size:16px; font-weight:700; overflow-wrap:anywhere; }
-  .purchase-list { display:grid; gap:8px; margin-top:10px; }
-  .purchase { background:rgba(8,13,27,.36); border:1px solid var(--line); border-radius:11px; padding:11px 13px; }
-  .purchase small { display:block; color:var(--muted); margin-top:5px; }
-  .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
-  .actions button { flex:1; min-width:180px; }
-  .status { min-height:22px; margin-top:16px; text-align:center; color:var(--muted); font-size:13px; white-space:pre-wrap; }
-  .status.error { color:var(--red); }
-  .foot { margin-top:18px; text-align:center; color:#7f8ba9; font-size:12px; line-height:1.5; }
-  [hidden] { display:none !important; }
-  @media(max-width:520px) {
-    body { padding:24px 13px; align-items:flex-start; }
-    .logo { font-size:35px; }
-    .panel { padding:20px; border-radius:18px; }
-    .auth-buttons,.grid { grid-template-columns:1fr; }
-    .actions { flex-direction:column; }
-    .actions button { width:100%; }
-  }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS — удалённый браузер</title>
+<meta name="description" content="NEXUS: настоящий удалённый браузер Chromium в облаке. Запускай из любого устройства.">
+<link rel="icon" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Crect width="64" height="64" rx="14" fill="%230b0e14"/%3E%3Ctext x="32" y="45" font-family="Arial" font-size="36" font-weight="bold" fill="%234f7cff" text-anchor="middle"%3EN%3C/text%3E%3C/svg%3E'>
+<link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-<main class="shell">
-  <header class="brand">
-    <div class="logo">NEX<span>US</span></div>
-    <p class="tagline">Ваш аккаунт, подписка и покупки — сохраняются на сервере и доступны с разных устройств.</p>
-  </header>
 
-  <section class="panel" id="signed-out">
-    <h1>Создайте аккаунт или войдите</h1>
-    <p class="muted">Вход нужен, чтобы NEXUS мог сохранять ваш тариф, срок подписки и купленные возможности.</p>
-    <div class="auth-buttons">
-      <button class="provider" id="google-login" type="button">Продолжить с Google</button>
-      <button class="provider github" id="github-login" type="button">Продолжить с GitHub</button>
+<nav class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="/">NEX<span>US</span></a>
+    <div class="nav-links">
+      <a href="/">Главная</a>
+      <a href="#features">Возможности</a>
+      <a href="#plans">Тарифы</a>
     </div>
-  </section>
+    <div class="nav-right" id="nav-auth"></div>
+  </div>
+</nav>
 
-  <section class="panel" id="signed-in" hidden>
-    <div class="account-head">
-      <img class="avatar" id="avatar" alt="" hidden>
-      <div>
-        <div class="profile-name" id="profile-name">Аккаунт NEXUS</div>
-        <div class="profile-email" id="profile-email"></div>
-      </div>
+<header class="container hero">
+  <div>
+    <div class="hero-badge"><span class="dot"></span>Chromium работает на сервере — управляешь ты</div>
+    <h1>Твой браузер.<br><span class="grad">Твои правила.</span></h1>
+    <p>Запускай полноценный удалённый Chromium прямо из NEXUS. Настоящий браузер в изолированном контейнере — с телефона, планшета или компьютера.</p>
+    <div class="hero-actions">
+      <button class="btn btn-primary btn-lg" id="open-browser">
+        Открыть браузер
+      </button>
+      <a class="btn btn-lg btn-ghost" href="#plans">Смотреть тарифы</a>
     </div>
-
-    <div class="grid">
-      <div class="metric">
-        <div class="metric-label">ID аккаунта</div>
-        <div class="metric-value" id="account-id">—</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Аккаунт создан</div>
-        <div class="metric-value" id="account-created">—</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Последний вход</div>
-        <div class="metric-value" id="last-login">—</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Текущий тариф</div>
-        <div class="metric-value" id="plan">Free</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Статус подписки</div>
-        <div class="metric-value" id="sub-status">Активна</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Подписка началась</div>
-        <div class="metric-value" id="sub-start">—</div>
-      </div>
-      <div class="metric">
-        <div class="metric-label">Действует до</div>
-        <div class="metric-value" id="sub-end">Без срока</div>
+    <div class="status small muted" id="launch-status" style="margin-top:18px"></div>
+  </div>
+  <div class="mockup" aria-hidden="true">
+    <div class="mockup-bar">
+      <span class="mockup-dot" style="background:#f87171"></span>
+      <span class="mockup-dot" style="background:#fbbf24"></span>
+      <span class="mockup-dot" style="background:#34d399"></span>
+      <span class="mockup-url">nexus://browser</span>
+    </div>
+    <div class="mockup-body">
+      <div class="mini-logo">NEX<span>US</span></div>
+      <div class="mockup-search">Поиск в NEXUS Search</div>
+      <div class="mockup-tiles">
+        <div class="mockup-tile"></div><div class="mockup-tile"></div><div class="mockup-tile"></div>
+        <div class="mockup-tile"></div><div class="mockup-tile"></div><div class="mockup-tile"></div>
       </div>
     </div>
+  </div>
+</header>
 
-    <div style="margin-top:22px">
-      <h2>Купленные возможности</h2>
-      <p class="muted" id="no-purchases">Покупок пока нет.</p>
-      <div class="purchase-list" id="purchase-list"></div>
+<section class="section" id="features">
+  <div class="container">
+    <h2 class="section-title">Возможности</h2>
+    <p class="section-sub">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по WebSocket.</p>
+    <div class="grid grid-3">
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></div>
+        <h3>Настоящий Chromium</h3>
+        <p>Полноценный браузерный движок в изолированном Docker-контейнере. Каждая сессия — отдельный контейнер, чужие сессии недоступны.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="14" height="12" rx="2"/><path d="M22 8v8M6 20h8"/></svg></div>
+        <h3>Любое устройство</h3>
+        <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем через KasmVNC, оптимизация под мобильные экраны.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3>Изоляция и безопасность</h3>
+        <p>Сессии привязаны к вашему аккаунту или гостевому идентификатору. Подписки и покупки хранятся на сервере в базе данных.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L3 14h7l-1 8 10-12h-7z"/></svg></div>
+        <h3>Быстрый старт</h3>
+        <p>Одна кнопка — и сессия готова. Первый запуск занимает меньше двух минут, дальше — секунды.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v8M8 12h8"/><circle cx="12" cy="12" r="9"/></svg></div>
+        <h3>Гибкие тарифы</h3>
+        <p>Free — для знакомства, Pro и Pro+ — длительные сессии, больше одновременных контейнеров и отсутствие рекламы.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></svg></div>
+        <h3>Аккаунты Google и GitHub</h3>
+        <p>Вход без пароля через OAuth. Повторный вход восстанавливает аккаунт, покупки и подписку — с любого устройства.</p>
+      </div>
     </div>
+  </div>
+</section>
 
-    <div class="actions">
-      <button class="primary" id="open-browser" type="button">Открыть браузер NEXUS</button>
-      <button class="secondary" id="logout" type="button">Выйти из аккаунта</button>
+<section class="section" id="plans">
+  <div class="container">
+    <h2 class="section-title">Тарифы</h2>
+    <p class="section-sub">Гость и зарегистрированный Free имеют одинаковые возможности. Оплата пока не подключена — платные тарифы временно недоступны.</p>
+    <div class="grid grid-3" id="plans-grid"></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="cta">
+      <h2 style="font-size:32px;margin-bottom:10px">Начни пользоваться NEXUS</h2>
+      <p class="muted" style="margin-bottom:28px">Никакой установки. Открой браузер прямо сейчас.</p>
+      <button class="btn btn-primary btn-lg" id="open-browser-2">Открыть браузер</button>
     </div>
-  </section>
+  </div>
+</section>
 
-  <div class="status" id="status" role="status" aria-live="polite"></div>
-  <p class="foot">Учётная запись хранит профиль и данные подписки. Пароль Google или GitHub NEXUS не получает и не сохраняет.</p>
-</main>
+<footer class="footer">
+  <div class="container">
+    <span>NEXUS — удалённый браузер. Прототип.</span>
+    <span>Не заявляем анонимность: исходящий IP — это IP сервера.</span>
+  </div>
+</footer>
 
-<script>
-  const $ = (id) => document.getElementById(id);
-  const statusEl = $("status");
-
-  function setStatus(message, isError) {
-    statusEl.textContent = message || "";
-    statusEl.classList.toggle("error", Boolean(isError));
-  }
-
-  function formatDate(value) {
-    if (!value) return "—";
-    const date = new Date(Number(value));
-    if (Number.isNaN(date.getTime())) return "—";
-    return new Intl.DateTimeFormat("ru-RU", { dateStyle:"medium", timeStyle:"short" }).format(date);
-  }
-
-  function planName(plan) {
-    return ({ free:"Free", pro:"Pro", pro_plus:"Pro+", custom:"Особый тариф" })[plan] || "Free";
-  }
-
-  function statusName(status) {
-    return ({ active:"Активна", expired:"Истекла", cancelled:"Отменена", pending:"Ожидает активации" })[status] || "Неизвестно";
-  }
-
-  function renderAccount(account) {
-    $("signed-out").hidden = true;
-    $("signed-in").hidden = false;
-    $("profile-name").textContent = account.name || "Пользователь NEXUS";
-    $("profile-email").textContent = account.email || ("Вход через " + account.provider);
-    $("account-id").textContent = account.id || "—";
-    $("account-created").textContent = formatDate(account.createdAt);
-    $("last-login").textContent = formatDate(account.lastLoginAt);
-    const avatar = $("avatar");
-    if (account.avatarUrl) {
-      avatar.src = account.avatarUrl;
-      avatar.hidden = false;
-    } else {
-      avatar.removeAttribute("src");
-      avatar.hidden = true;
-    }
-
-    const sub = account.subscription || {};
-    $("plan").textContent = planName(account.effectivePlan || sub.plan);
-    $("sub-status").textContent = statusName(sub.status);
-    $("sub-start").textContent = formatDate(sub.startedAt);
-    $("sub-end").textContent = sub.expiresAt ? formatDate(sub.expiresAt) : "Без срока";
-
-    const list = $("purchase-list");
-    list.replaceChildren();
-    const purchases = Array.isArray(account.purchases) ? account.purchases : [];
-    $("no-purchases").hidden = purchases.length > 0;
-    for (const item of purchases) {
-      const card = document.createElement("div");
-      card.className = "purchase";
-      const title = document.createElement("strong");
-      title.textContent = item.title || "Покупка NEXUS";
-      const details = document.createElement("small");
-      details.textContent = "Куплено: " + formatDate(item.purchasedAt) +
-        (item.expiresAt ? " · До: " + formatDate(item.expiresAt) : " · Без срока");
-      card.append(title, details);
-      list.append(card);
-    }
-  }
-
-  async function loadAccount() {
-    try {
-      const response = await fetch("/api/account", { cache:"no-store", credentials:"same-origin" });
-      const data = await response.json();
-      if (data.authenticated && data.account) renderAccount(data.account);
-      else {
-        $("signed-in").hidden = true;
-        $("signed-out").hidden = false;
-      }
-    } catch (error) {
-      setStatus("Не удалось загрузить аккаунт: " + error.message, true);
-    }
-  }
-
-  $("google-login").addEventListener("click", () => { window.location.href = "/auth/google/start"; });
-  $("github-login").addEventListener("click", () => { window.location.href = "/auth/github/start"; });
-
-  $("open-browser").addEventListener("click", async () => {
-    const button = $("open-browser");
-    button.disabled = true;
-    setStatus("Запускаю браузер Chromium… Первый запуск может занять до 1–2 минут.");
-    try {
-      const response = await fetch("/api/session", {
-        method:"POST", credentials:"same-origin",
-        headers:{ "Content-Type":"application/json" }, body:"{}"
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
-      setStatus("Браузер готов. Открываю…");
-      window.location.href = data.url;
-    } catch (error) {
-      setStatus("Не удалось открыть браузер: " + error.message, true);
-      button.disabled = false;
-    }
-  });
-
-  $("logout").addEventListener("click", async () => {
-    $("logout").disabled = true;
-    try {
-      const response = await fetch("/api/logout", {
-        method:"POST", credentials:"same-origin",
-        headers:{ "Content-Type":"application/json" }, body:"{}"
-      });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      $("signed-in").hidden = true;
-      $("signed-out").hidden = false;
-      setStatus("Вы вышли из аккаунта.");
-    } catch (error) {
-      setStatus("Не удалось выйти: " + error.message, true);
-    } finally {
-      $("logout").disabled = false;
-    }
-  });
-
-  const authError = new URLSearchParams(location.search).get("auth_error");
-  if (authError) setStatus(authError, true);
-  loadAccount();
-</script>
+<script src="/js/common.js"></script>
+<script src="/js/landing.js"></script>
 </body>
 </html>
