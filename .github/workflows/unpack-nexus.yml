@@ -1,0 +1,53 @@
+name: Unpack NEXUS project
+
+on:
+  push:
+    paths:
+      - ".github/workflows/unpack-nexus.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: nexus-v0.3
+          fetch-depth: 0
+
+      - name: Extract and validate archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f NEXUS-fixed-v0.3.zip
+          mkdir -p /tmp/nexus-archive
+          unzip -q NEXUS-fixed-v0.3.zip -d /tmp/nexus-archive
+          test -f /tmp/nexus-archive/nexus/docker-compose.yml
+          test -f /tmp/nexus-archive/nexus/server/package.json
+          test -f /tmp/nexus-archive/nexus/browser/Dockerfile
+          if find /tmp/nexus-archive/nexus -type f \\( -name '.env' -o -name '*.pem' -o -name '*.key' -o -name '*service-account*.json' \\) | grep -q .; then
+            echo "Possible secret file found; refusing to publish archive contents."
+            exit 1
+          fi
+          cp -a /tmp/nexus-archive/nexus/. .
+          rm -f NEXUS-fixed-v0.3.zip
+          echo "Extracted project files:"
+          find . -maxdepth 3 -type f | sort | head -100
+
+      - name: Commit unpacked project to nexus-v0.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Unpack NEXUS v0.3 project files"
+          git push origin HEAD:nexus-v0.3
