@@ -1,21 +1,30 @@
 name: nexus
 
 services:
-  # Веб-интерфейс + API сессий + WebSocket-прокси KasmVNC
+  # Веб-интерфейс + аккаунты (OAuth Google/GitHub) + биллинг (демо) +
+  # менеджер браузерных сессий Docker + WebSocket-прокси KasmVNC.
   server:
     build: ./server
     image: nexus-server:latest
+    container_name: nexus-server
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data          # SQLite: аккаунты, подписки, покупки, сессии
+    env_file:
+      - .env                       # секреты OAuth, SECURE_COOKIES (см. .env.example)
     environment:
       BROWSER_IMAGE: nexus-browser:latest
       NETWORK_NAME: nexus-net
-      SESSION_TTL_MIN: "30"
+      SERVER_CONTAINER_NAME: nexus-server
+      BIND_HOST: ${NEXUS_SERVER_IP:-172.30.0.2}
+      NODE_ENV: production
+      SESSION_TTL_MIN: "30"       # справочно; TTL задаёт тариф
       MAX_SESSIONS: "10"
     networks:
-      - nexus-net
+      nexus-net:
+        ipv4_address: ${NEXUS_SERVER_IP:-172.30.0.2}
     restart: unless-stopped
 
   # Образ удалённого браузера. Сервис не запускается — образ собирается
@@ -42,3 +51,6 @@ services:
 networks:
   nexus-net:
     name: nexus-net
+    ipam:
+      config:
+        - subnet: ${NEXUS_SUBNET:-172.30.0.0/24}
