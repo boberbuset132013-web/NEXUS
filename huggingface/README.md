@@ -1,29 +1,28 @@
 # NEXUS Hugging Face browser node (experimental)
 
-This Space is an experimental CPU/Chromium node for NEXUS. It does not use Docker or KasmVNC.
+This Space runs headless Chromium through Playwright on CPU. It is not Docker/KasmVNC and does not provide a continuous VNC stream.
 
-## Setup
+## Deploy to the existing Space
 
-1. Keep the existing ZeroGPU Space runtime; do not switch to CPU Basic (the account currently cannot do that without PRO).
-2. Add these files at the Space root: app.py, requirements.txt, packages.txt. The files in this folder are the source to copy into the Space root.
-3. Add a Space secret named NEXUS_NODE_TOKEN with a long random value. Never commit the token.
-4. Keep NEXUS_MAX_SESSIONS=1 initially. Sessions are ephemeral and may stop when the Space sleeps or restarts.
+1. Keep the existing ZeroGPU Space runtime; do not switch to CPU Basic.
+2. Copy `huggingface/app.py`, `huggingface/requirements.txt`, and `huggingface/packages.txt` to the Space root as `app.py`, `requirements.txt`, and `packages.txt`.
+3. In Space Settings → Variables and secrets, add the secret `NEXUS_NODE_TOKEN` with a long random value. Never commit it.
+4. Set `NEXUS_MAX_SESSIONS=1` initially. Sessions are in memory and can be lost on restart/sleep.
+5. Wait for the Space to rebuild, then check `/node/health`.
 
-## API
+## Authenticated API
 
-All management endpoints except health require Authorization: Bearer <NEXUS_NODE_TOKEN>.
+All endpoints except `GET /node/health` require `Authorization: Bearer <NEXUS_NODE_TOKEN>`.
 
-- GET /node/health
-- POST /node/sessions
-- GET /node/sessions/{id}
-- POST /node/sessions/{id}/navigate with JSON {"url":"https://example.com"}
-- GET /node/sessions/{id}/screenshot returns base64 JPEG
-- DELETE /node/sessions/{id}
+- `POST /node/sessions` — create a Chromium context.
+- `GET /node/sessions/{id}` — current URL/title.
+- `POST /node/sessions/{id}/navigate` — JSON `{"url":"https://example.com"}`.
+- `GET /node/sessions/{id}/screenshot` — base64 JPEG screenshot.
+- `POST /node/sessions/{id}/input` — mouse/keyboard input. Supported actions: `click`, `move`, `wheel`, `type`, `press`.
+- `DELETE /node/sessions/{id}` — close context.
 
-## Limitations
+## Important current limitation
 
-- This is a proof-of-concept browser-control API, not yet wired into the production Cloudflare Worker or existing KasmVNC frontend.
-- It uses headless Chromium with Playwright; it does not provide a live VNC/WebSocket desktop stream.
-- Sessions are in memory and are lost on Space restart/sleep.
-- ZeroGPU does not guarantee persistent CPU/RAM capacity. GPU is not used for browser sessions.
-- Do not expose the node publicly until the authenticated Worker-side proxy is implemented.
+The authenticated node API is implemented, but the production Cloudflare Worker and NEXUS browser page are not yet connected to it. Do not expect the public site's “Open browser” button to work until that separate Worker/frontend integration and the Cloudflare secrets `BROWSER_NODE_URL` and `BROWSER_NODE_TOKEN` are configured.
+
+ZeroGPU does not provide persistent CPU/RAM capacity; Chromium uses CPU, not the GPU. This is an experimental single-node proof of concept, not a 100-user deployment.
