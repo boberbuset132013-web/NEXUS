@@ -1,6 +1,7 @@
 import os, time, uuid, asyncio, base64
 from typing import Dict, Any
 import gradio as gr
+import spaces
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from playwright.async_api import async_playwright
@@ -12,6 +13,14 @@ SESSION_TTL = int(os.environ.get("NEXUS_SESSION_TTL", "3600"))
 playwright = None
 browser = None
 sessions: Dict[str, Dict[str, Any]] = {}
+
+@spaces.GPU
+def gpu_test():
+    """Small ZeroGPU smoke test; browser sessions themselves use CPU only."""
+    import torch
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    value = torch.ones((8, 8), device=device).sum().item()
+    return {"gpu_available": torch.cuda.is_available(), "device": device, "test_sum": value}
 lock = asyncio.Lock()
 
 def require_token(authorization):
@@ -129,5 +138,9 @@ with demo:
     refresh.click(lambda: {"chromium": os.path.exists(CHROMIUM),
                            "chromium_path": CHROMIUM,
                            "max_sessions": MAX_SESSIONS}, outputs=info)
+    gr.Markdown("ZeroGPU check (not used by Chromium):")
+    gpu_output = gr.JSON(label="GPU test")
+    gpu_button = gr.Button("Run GPU check")
+    gpu_button.click(gpu_test, outputs=gpu_output)
 
 app = gr.mount_gradio_app(api, demo, path="/")
