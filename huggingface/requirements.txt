@@ -1,2 +1,5 @@
 gradio>=5.0,<7
 playwright
+spaces
+# PyTorch is required by the ZeroGPU runtime decorator/smoke test.
+torch
