@@ -1,28 +1,44 @@
 # NEXUS Hugging Face browser node (experimental)
 
-This Space runs headless Chromium through Playwright on CPU. It is not Docker/KasmVNC and does not provide a continuous VNC stream.
+This Space runs headless Chromium through Playwright on CPU. It is not Docker/KasmVNC; the site displays a live-updating screenshot canvas and sends mouse/keyboard events through the Worker.
 
-## Deploy to the existing Space
+## 1. Deploy the node to the existing Hugging Face Space
 
-1. Keep the existing ZeroGPU Space runtime; do not switch to CPU Basic.
-2. Copy `huggingface/app.py`, `huggingface/requirements.txt`, and `huggingface/packages.txt` to the Space root as `app.py`, `requirements.txt`, and `packages.txt`.
-3. In Space Settings → Variables and secrets, add the secret `NEXUS_NODE_TOKEN` with a long random value. Never commit it.
-4. Set `NEXUS_MAX_SESSIONS=1` initially. Sessions are in memory and can be lost on restart/sleep.
-5. Wait for the Space to rebuild, then check `/node/health`.
+1. Open the Space `kykylakac/NEXUS`.
+2. Copy these repository files to the Space root, preserving their filenames:
+   - `huggingface/app.py` → `app.py`
+   - `huggingface/requirements.txt` → `requirements.txt`
+   - `huggingface/packages.txt` → `packages.txt`
+3. In Space Settings → Variables and secrets, add secret `NEXUS_NODE_TOKEN`. Generate a long random value and keep it private. Do not commit it to GitHub.
+4. Add variable `NEXUS_MAX_SESSIONS=1`.
+5. Wait for the Space to rebuild. Its public app URL should respond to `/node/health` with JSON containing `"ok":true`.
 
-## Authenticated API
+## 2. Connect Cloudflare Worker
 
-All endpoints except `GET /node/health` require `Authorization: Bearer <NEXUS_NODE_TOKEN>`.
+In the Cloudflare dashboard, open the NEXUS Worker → Settings → Variables and Secrets:
 
-- `POST /node/sessions` — create a Chromium context.
-- `GET /node/sessions/{id}` — current URL/title.
-- `POST /node/sessions/{id}/navigate` — JSON `{"url":"https://example.com"}`.
-- `GET /node/sessions/{id}/screenshot` — base64 JPEG screenshot.
-- `POST /node/sessions/{id}/input` — mouse/keyboard input. Supported actions: `click`, `move`, `wheel`, `type`, `press`.
-- `DELETE /node/sessions/{id}` — close context.
+- Add text variable `BROWSER_NODE_URL` containing the Space's public app origin only (for example, the origin shown by the Space's **Embed this Space** panel; no path and no trailing slash).
+- Add secret `BROWSER_NODE_TOKEN` with exactly the same value as the Space secret `NEXUS_NODE_TOKEN`.
 
-## Important current limitation
+Save and redeploy the Worker. Then check `https://nexus.kykylakac.workers.dev/api/health`. The response should report `"backend":"huggingface-node"`.
 
-The authenticated node API is implemented, but the production Cloudflare Worker and NEXUS browser page are not yet connected to it. Do not expect the public site's “Open browser” button to work until that separate Worker/frontend integration and the Cloudflare secrets `BROWSER_NODE_URL` and `BROWSER_NODE_TOKEN` are configured.
+## 3. Browser controls
 
-ZeroGPU does not provide persistent CPU/RAM capacity; Chromium uses CPU, not the GPU. This is an experimental single-node proof of concept, not a 100-user deployment.
+The site opens a remote Chromium session and renders JPEG screenshots in the browser page. Mouse clicks, wheel scrolling, keyboard input, URL navigation, and a mobile-friendly text-entry field are forwarded to Playwright.
+
+All node management routes except `GET /node/health` require `Authorization: Bearer <NEXUS_NODE_TOKEN>`:
+
+- `POST /node/sessions`
+- `GET /node/sessions/{id}`
+- `POST /node/sessions/{id}/navigate` with JSON `{"url":"https://example.com"}`
+- `GET /node/sessions/{id}/screenshot`
+- `POST /node/sessions/{id}/input` with actions `click`, `move`, `wheel`, `type`, `press`
+- `DELETE /node/sessions/{id}`
+
+## Limitations
+
+- This is an experimental single-node proof of concept. Keep `NEXUS_MAX_SESSIONS=1` initially.
+- Sessions are in memory and are lost when the Space restarts, sleeps, or is stopped.
+- Screenshot streaming is less fluid and more bandwidth-intensive than VNC/WebRTC.
+- Hugging Face ZeroGPU does not guarantee persistent CPU/RAM capacity; Chromium uses CPU, not GPU.
+- Do not claim capacity for 100 users until concurrency and memory use have been measured under real load.
