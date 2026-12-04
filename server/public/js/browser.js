@@ -5,6 +5,7 @@
   const params = new URLSearchParams(location.search);
   const sid = params.get('sid');
   const token = params.get('token');
+  if (sid && token) history.replaceState(null, '', '/browser.html?sid=' + encodeURIComponent(sid));
   const canvas = $('browser-screen');
   const ctx = canvas.getContext('2d', { alpha: false });
   const placeholder = $('vnc-placeholder');
@@ -19,8 +20,8 @@
   }
 
   const api = (action = '', method = 'GET', body) => fetch(
-    '/api/session/' + encodeURIComponent(sid) + (action ? '/' + action : '') + '?token=' + encodeURIComponent(token),
-    { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }
+    '/api/session/' + encodeURIComponent(sid) + (action ? '/' + action : ''),
+    { method, headers: { 'x-nexus-session-token': token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }
   ).then(async (r) => {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Ошибка браузерного узла: ' + r.status);
