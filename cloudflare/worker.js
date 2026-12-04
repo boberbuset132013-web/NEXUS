@@ -371,7 +371,7 @@ export default {
       const method = request.method;
       if (!["GET", "POST", "DELETE"].includes(method)) return json({ error: "Метод не поддерживается." }, 405);
       if (method === "POST" && request.headers.get("origin") !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
-      const token = url.searchParams.get("token") || "";
+      const token = request.headers.get("x-nexus-session-token") || "";
       const payload = { sessionId, action, method, tokenHash: await hashText(token), body: method === "POST" ? await request.json().catch(() => ({})) : {} };
       const response = await managerRequest(env, "/node-proxy", payload);
       return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") || "application/json; charset=utf-8", "cache-control": "no-store" } });
