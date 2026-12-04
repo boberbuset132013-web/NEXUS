@@ -84,6 +84,15 @@
     } catch (e) { showError(e); }
   }
 
+  $("#text-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const field = $("#text-entry");
+    if (!field.value) return;
+    await sendInput({ action: "type", text: field.value });
+    field.value = "";
+    $("#browser-screen").focus();
+  });
+
   $('address-form').addEventListener('submit', (e) => {
     e.preventDefault();
     navigate($('address').value);
