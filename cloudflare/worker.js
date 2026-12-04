@@ -484,8 +484,10 @@ export class SessionManager extends DurableObject {
     try {
       const upstream = await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + record.nodeSessionId + routes[action], { method, headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN, ...(method === "POST" ? { "content-type": "application/json" } : {}) }, ...(method === "POST" ? { body: JSON.stringify(body.body || {}) } : {}), signal: AbortSignal.timeout(20000) });
       if (!upstream.ok) return json({ error: "Браузерный узел вернул ошибку: " + upstream.status }, upstream.status);
-      record.lastSeenAt = now;
-      await this.ctx.storage.put("node-session:" + sid, record);
+      if (action === "navigate" || action === "input") {
+        record.lastSeenAt = now;
+        await this.ctx.storage.put("node-session:" + sid, record);
+      }
       if (action === "status") {
         const data = await upstream.json();
         return json({ ...data, sessionId: sid, plan: record.plan, expiresInSec: Math.max(0, Math.floor((record.expiresAt - now) / 1000)) });
