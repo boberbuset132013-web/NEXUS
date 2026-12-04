@@ -14,11 +14,14 @@ exec chromium \
   --disable-session-crashed-bubble \
   --hide-crash-restore-bubble \
   --disable-infobars \
-  --disable-dev-shm-usage \
   --start-maximized \
   --use-angle=swiftshader \
   --enable-unsafe-swiftshader \
-  --disable-features=TranslateUI \
+  --disable-background-networking \
+  --disable-component-update \
+  --disable-sync \
+  --disable-domain-reliability \
+  --disable-features=TranslateUI,MediaRouter,OptimizationHints \
   --load-extension=/opt/nexus/theme \
   --user-data-dir=/home/nexus/.config/chromium \
   --lang=ru \

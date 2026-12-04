@@ -11,6 +11,11 @@ function bool(v, dflt) {
   return ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
 }
 
+function boundedNumber(value, fallback, min, max) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : fallback;
+}
+
 module.exports = {
   port: parseInt(env.PORT || '8080', 10),
   // В Docker слушаем только основной интерфейс, не интерфейсы приватных сетей сессий.
@@ -24,6 +29,13 @@ module.exports = {
   sessionNetworkPrefix: env.SESSION_NETWORK_PREFIX || 'nexus-session-',
   startTimeoutMs: 120000,
   vncHttpPort: 6901,
+
+  // Верхние лимиты контейнера браузера (не фактическое потребление).
+  browserMemoryMb: boundedNumber(env.BROWSER_MEMORY_MB, 1024, 512, 8192),
+  browserCpus: boundedNumber(env.BROWSER_CPUS, 1, 0.25, 8),
+  browserPidsLimit: Math.round(boundedNumber(env.BROWSER_PIDS_LIMIT, 256, 128, 2048)),
+  browserShmMb: Math.round(boundedNumber(env.BROWSER_SHM_MB, 256, 64, 1024)),
+  browserAudioEnabled: bool(env.BROWSER_AUDIO_ENABLED, false),
 
   // База данных (SQLite, файл в volume — см. docker-compose)
   dbPath: env.DB_PATH || '/app/data/nexus.db',
