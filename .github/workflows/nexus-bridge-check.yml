@@ -1,0 +1,33 @@
+name: NEXUS browser bridge checks
+on:
+  pull_request:
+    paths:
+      - 'cloudflare/worker.js'
+      - 'server/public/browser.html'
+      - 'server/public/js/browser.js'
+      - 'huggingface/**'
+      - '.github/workflows/nexus-bridge-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/worker.js'
+      - 'server/public/browser.html'
+      - 'server/public/js/browser.js'
+      - 'huggingface/**'
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check JavaScript syntax
+        run: |
+          node --check cloudflare/worker.js
+          node --check server/public/js/browser.js
+      - name: Check Python syntax
+        run: python -m py_compile huggingface/app.py
