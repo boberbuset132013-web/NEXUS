@@ -247,3 +247,8 @@ with demo:
     gpu_button.click(gpu_test, outputs=gpu_output)
 
 app = gr.mount_gradio_app(api, demo, path="/")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
+
