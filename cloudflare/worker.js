@@ -58,9 +58,9 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const GUEST_COOKIE = "nexus_guest";
 const GUEST_TTL_SECONDS = 31536000;
 const PUBLIC_PLANS = [
-  { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 30, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 1 часа работы", "Автозавершение после 30 минут бездействия", "Разрешение 1280×800", "С рекламой"] },
-  { key: "pro", name: "Pro", priceRub: 200, adFree: true, limits: { maxSessions: 2, sessionMinutes: 360, idleMinutes: 25, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 6 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1600×900"] },
-  { key: "proplus", name: "Pro+", priceRub: 399, adFree: true, limits: { maxSessions: 4, sessionMinutes: 720, idleMinutes: 25, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 12 часов работы", "Автозавершение после 25 минут бездействия", "Разрешение 1920×1080"] },
+  { key: "free", name: "Free", priceRub: 0, adFree: false, limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 20, resolution: "1280x800" }, features: ["Удалённый браузер Chromium", "1 сессия одновременно", "До 1 часа работы", "Автозавершение после 20 минут бездействия", "Разрешение 1280×800", "С рекламой"] },
+  { key: "pro", name: "Pro", priceRub: 200, adFree: true, limits: { maxSessions: 2, sessionMinutes: 360, idleMinutes: 20, resolution: "1600x900" }, features: ["Всё из Free, без рекламы", "2 сессии одновременно", "До 6 часов работы", "Автозавершение после 20 минут бездействия", "Разрешение 1600×900"] },
+  { key: "proplus", name: "Pro+", priceRub: 399, adFree: true, limits: { maxSessions: 4, sessionMinutes: 720, idleMinutes: 20, resolution: "1920x1080" }, features: ["Всё из Pro", "4 сессии одновременно", "До 12 часов работы", "Автозавершение после 20 минут бездействия", "Разрешение 1920×1080"] },
 ];
 
 async function managerRequest(env, path, body) {
@@ -306,7 +306,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only" });
+      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_NODE_URL && env.BROWSER_NODE_TOKEN ? "huggingface-node" : (env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only") });
     }
 
     if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
@@ -351,26 +351,33 @@ export default {
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
       if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
-      if (!env.BROWSER_SESSIONS) return json({ error: "Сервис браузера ещё не подключён к этому Worker. Нужно развернуть Cloudflare Container." }, 503);
+      if (!env.BROWSER_NODE_URL || !env.BROWSER_NODE_TOKEN) return json({ error: "Не настроен браузерный узел. Добавьте BROWSER_NODE_URL и секрет BROWSER_NODE_TOKEN в Cloudflare Worker." }, 503);
       const account = await getSignedInAccount(request, env);
       let guestId = cookieValue(request, GUEST_COOKIE);
       const needsGuestCookie = !account && !/^[a-f0-9]{32}$/.test(guestId || "");
       if (needsGuestCookie) guestId = randomHex(16);
       const ownerId = account ? account.id : "guest:" + guestId;
-      const managerId = env.SESSION_MANAGER.idFromName("global");
-      const managerRequest = new Request("https://nexus-manager.internal/create", {
-        method: "POST",
-        headers: { [INTERNAL_HEADER]: "1", "content-type": "application/json", "x-nexus-public-origin": url.origin },
-        body: JSON.stringify({ userId: ownerId }),
-      });
-      const response = await env.SESSION_MANAGER.get(managerId).fetch(managerRequest);
+      const response = await managerRequest(env, "/create-node", { userId: ownerId, publicOrigin: url.origin, ip: request.headers.get("cf-connecting-ip") || "unknown" });
       if (!needsGuestCookie) return response;
       const headers = new Headers(response.headers);
       headers.append("set-cookie", GUEST_COOKIE + "=" + guestId + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" + GUEST_TTL_SECONDS);
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
 
-    const match = url.pathname.match(/^\/s\/([a-f0-9]{12})(\/.*)?$/);
+    const nodeApi = url.pathname.match(/^\/api\/session\/([a-f0-9]{12})(?:\/(navigate|screenshot|input))?$/);
+    if (nodeApi) {
+      const sessionId = nodeApi[1];
+      const action = nodeApi[2] || "status";
+      const method = request.method;
+      if (!["GET", "POST", "DELETE"].includes(method)) return json({ error: "Метод не поддерживается." }, 405);
+      if (method === "POST" && request.headers.get("origin") !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
+      const token = request.headers.get("x-nexus-session-token") || "";
+      const payload = { sessionId, action, method, tokenHash: await hashText(token), body: method === "POST" ? await request.json().catch(() => ({})) : {} };
+      const response = await managerRequest(env, "/node-proxy", payload);
+      return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") || "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+
+        const match = url.pathname.match(/^\/s\/([a-f0-9]{12})(\/.*)?$/);
     if (match) {
       const sessionId = match[1];
       const innerPath = match[2] || "/";
@@ -397,6 +404,8 @@ export class SessionManager extends DurableObject {
     const url = new URL(request.url);
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
     if (url.pathname === "/create") return this.createSession(request);
+    if (url.pathname === "/create-node") return this.createNodeSession(request);
+    if (url.pathname === "/node-proxy") return this.proxyNodeSession(request);
     if (url.pathname === "/oauth/state") return this.saveOAuthState(request);
     if (url.pathname === "/oauth/inspect") return this.inspectOAuthState(request);
     if (url.pathname === "/oauth/complete") return this.completeOAuth(request);
@@ -404,6 +413,87 @@ export class SessionManager extends DurableObject {
     if (url.pathname === "/account/logout") return this.logout(request);
     if (url.pathname === "/admin/subscription") return this.setSubscription(request);
     return new Response("Not found", { status: 404 });
+  }
+
+  async createNodeSession(request) {
+    const body = await request.json().catch(() => ({}));
+    const userId = String(body.userId || "");
+    if (!userId || userId.length > 160) return json({ error: "Не удалось определить владельца сессии." }, 400);
+    if (!this.env.BROWSER_NODE_URL || !this.env.BROWSER_NODE_TOKEN) return json({ error: "Браузерный узел не настроен." }, 503);
+    const now = Date.now();
+    const user = userId.startsWith("guest:") ? null : await this.ctx.storage.get("user:" + userId);
+    const sub = user?.subscription || {};
+    const active = sub.status === "active" && (!sub.expiresAt || sub.expiresAt > now);
+    const key = active && sub.plan === "pro_plus" ? "proplus" : active ? sub.plan : "free";
+    const plan = PUBLIC_PLANS.find((p) => p.key === key) || PUBLIC_PLANS[0];
+    const ipKey = await hashText(String(body.ip || "unknown"));
+    const all = await this.ctx.storage.list({ prefix: "node-session:" });
+    for (const [storageKey, item] of all) {
+      if (!item || item.expiresAt <= now || now - item.lastSeenAt >= item.idleTimeoutMs) {
+        await this.ctx.storage.delete(storageKey);
+        if (item?.nodeSessionId) fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + item.nodeSessionId, { method: "DELETE", headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN } }).catch(() => {});
+      } else {
+        return json({ error: item.ipKey === ipKey ? "У вас уже есть активная сессия NEXUS." : "Серверы временно заняты. Пожалуйста, попробуйте немного позже." }, 503);
+      }
+    }
+    let nodeResponse;
+    try {
+      nodeResponse = await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions", { method: "POST", headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN, "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(30000) });
+    } catch (error) { return json({ error: "Браузерный узел временно недоступен." }, 503); }
+    if (!nodeResponse.ok) {
+      const detail = await nodeResponse.text();
+      return json({ error: nodeResponse.status === 429 ? "Серверы временно заняты. Пожалуйста, попробуйте немного позже." : "Не удалось запустить Chromium: " + detail.slice(0, 160) }, nodeResponse.status === 429 ? 503 : 502);
+    }
+    const node = await nodeResponse.json();
+    const sessionId = randomHex(6);
+    const token = randomHex(24);
+    const lifetimeMs = plan.limits.sessionMinutes * 60000;
+    const record = { sessionId, userId, ipKey, nodeSessionId: node.sessionId, tokenHash: await hashText(token), plan: plan.key, createdAt: now, lastSeenAt: now, expiresAt: now + lifetimeMs, idleTimeoutMs: plan.limits.idleMinutes * 60000 };
+    await this.ctx.storage.put("node-session:" + sessionId, record);
+    const origin = String(body.publicOrigin || "");
+    if (!origin.startsWith("https://")) {
+      await this.ctx.storage.delete("node-session:" + sessionId);
+      await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + node.sessionId, { method: "DELETE", headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN } }).catch(() => {});
+      return json({ error: "Некорректный адрес сайта." }, 500);
+    }
+    const shellUrl = origin + "/browser.html?sid=" + sessionId + "&token=" + token;
+    return json({ sessionId, url: shellUrl, shellUrl, expiresInSec: Math.floor(lifetimeMs / 1000), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), plan: plan.key });
+  }
+
+  async proxyNodeSession(request) {
+    const body = await request.json().catch(() => ({}));
+    const sid = String(body.sessionId || "");
+    const record = await this.ctx.storage.get("node-session:" + sid);
+    if (!record) return json({ error: "Сессия не найдена." }, 404);
+    if (!/^[a-f0-9]{64}$/.test(body.tokenHash || "") || body.tokenHash !== record.tokenHash) return json({ error: "Нет доступа к сессии." }, 403);
+    const now = Date.now();
+    if (record.expiresAt <= now || now - record.lastSeenAt >= record.idleTimeoutMs) {
+      await this.ctx.storage.delete("node-session:" + sid);
+      await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + record.nodeSessionId, { method: "DELETE", headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN } }).catch(() => {});
+      return json({ error: "Сессия завершена по времени или бездействию." }, 410);
+    }
+    const action = String(body.action || "status");
+    const routes = { status: "", navigate: "/navigate", screenshot: "/screenshot", input: "/input" };
+    if (!(action in routes)) return json({ error: "Неизвестная операция." }, 400);
+    if (body.method === "DELETE") {
+      await this.ctx.storage.delete("node-session:" + sid);
+      await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + record.nodeSessionId, { method: "DELETE", headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN } }).catch(() => {});
+      return json({ ok: true });
+    }
+    const method = action === "status" || action === "screenshot" ? "GET" : "POST";
+    try {
+      const upstream = await fetch(this.env.BROWSER_NODE_URL.replace(/\/$/, "") + "/node/sessions/" + record.nodeSessionId + routes[action], { method, headers: { authorization: "Bearer " + this.env.BROWSER_NODE_TOKEN, ...(method === "POST" ? { "content-type": "application/json" } : {}) }, ...(method === "POST" ? { body: JSON.stringify(body.body || {}) } : {}), signal: AbortSignal.timeout(20000) });
+      if (!upstream.ok) return json({ error: "Браузерный узел вернул ошибку: " + upstream.status }, upstream.status);
+      if (action === "navigate" || action === "input") {
+        record.lastSeenAt = now;
+        await this.ctx.storage.put("node-session:" + sid, record);
+      }
+      if (action === "status") {
+        const data = await upstream.json();
+        return json({ ...data, sessionId: sid, plan: record.plan, expiresInSec: Math.max(0, Math.floor((record.expiresAt - now) / 1000)) });
+      }
+      return new Response(upstream.body, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
+    } catch (error) { return json({ error: "Браузерный узел временно недоступен." }, 502); }
   }
 
   async saveOAuthState(request) {

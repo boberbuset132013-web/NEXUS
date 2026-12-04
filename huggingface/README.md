@@ -1,29 +1,44 @@
 # NEXUS Hugging Face browser node (experimental)
 
-This Space is an experimental CPU/Chromium node for NEXUS. It does not use Docker or KasmVNC.
+This Space runs headless Chromium through Playwright on CPU. It is not Docker/KasmVNC; the site displays a live-updating screenshot canvas and sends mouse/keyboard events through the Worker.
 
-## Setup
+## 1. Deploy the node to the existing Hugging Face Space
 
-1. Keep the existing ZeroGPU Space runtime; do not switch to CPU Basic (the account currently cannot do that without PRO).
-2. Add these files at the Space root: app.py, requirements.txt, packages.txt. The files in this folder are the source to copy into the Space root.
-3. Add a Space secret named NEXUS_NODE_TOKEN with a long random value. Never commit the token.
-4. Keep NEXUS_MAX_SESSIONS=1 initially. Sessions are ephemeral and may stop when the Space sleeps or restarts.
+1. Open the Space `kykylakac/NEXUS`.
+2. Copy these repository files to the Space root, preserving their filenames:
+   - `huggingface/app.py` → `app.py`
+   - `huggingface/requirements.txt` → `requirements.txt`
+   - `huggingface/packages.txt` → `packages.txt`
+3. In Space Settings → Variables and secrets, add secret `NEXUS_NODE_TOKEN`. Generate a long random value and keep it private. Do not commit it to GitHub.
+4. Add variable `NEXUS_MAX_SESSIONS=1`.
+5. Wait for the Space to rebuild. Its public app URL should respond to `/node/health` with JSON containing `"ok":true`.
 
-## API
+## 2. Connect Cloudflare Worker
 
-All management endpoints except health require Authorization: Bearer <NEXUS_NODE_TOKEN>.
+In the Cloudflare dashboard, open the NEXUS Worker → Settings → Variables and Secrets:
 
-- GET /node/health
-- POST /node/sessions
-- GET /node/sessions/{id}
-- POST /node/sessions/{id}/navigate with JSON {"url":"https://example.com"}
-- GET /node/sessions/{id}/screenshot returns base64 JPEG
-- DELETE /node/sessions/{id}
+- Add text variable `BROWSER_NODE_URL` containing the Space's public app origin only (for example, the origin shown by the Space's **Embed this Space** panel; no path and no trailing slash).
+- Add secret `BROWSER_NODE_TOKEN` with exactly the same value as the Space secret `NEXUS_NODE_TOKEN`.
+
+Save and redeploy the Worker. Then check `https://nexus.kykylakac.workers.dev/api/health`. The response should report `"backend":"huggingface-node"`.
+
+## 3. Browser controls
+
+The site opens a remote Chromium session and renders JPEG screenshots in the browser page. Mouse clicks, wheel scrolling, keyboard input, URL navigation, and a mobile-friendly text-entry field are forwarded to Playwright.
+
+All node management routes except `GET /node/health` require `Authorization: Bearer <NEXUS_NODE_TOKEN>`:
+
+- `POST /node/sessions`
+- `GET /node/sessions/{id}`
+- `POST /node/sessions/{id}/navigate` with JSON `{"url":"https://example.com"}`
+- `GET /node/sessions/{id}/screenshot`
+- `POST /node/sessions/{id}/input` with actions `click`, `move`, `wheel`, `type`, `press`
+- `DELETE /node/sessions/{id}`
 
 ## Limitations
 
-- This is a proof-of-concept browser-control API, not yet wired into the production Cloudflare Worker or existing KasmVNC frontend.
-- It uses headless Chromium with Playwright; it does not provide a live VNC/WebSocket desktop stream.
-- Sessions are in memory and are lost on Space restart/sleep.
-- ZeroGPU does not guarantee persistent CPU/RAM capacity. GPU is not used for browser sessions.
-- Do not expose the node publicly until the authenticated Worker-side proxy is implemented.
+- This is an experimental single-node proof of concept. Keep `NEXUS_MAX_SESSIONS=1` initially.
+- Sessions are in memory and are lost when the Space restarts, sleeps, or is stopped.
+- Screenshot streaming is less fluid and more bandwidth-intensive than VNC/WebRTC.
+- Hugging Face ZeroGPU does not guarantee persistent CPU/RAM capacity; Chromium uses CPU, not GPU.
+- Do not claim capacity for 100 users until concurrency and memory use have been measured under real load.
