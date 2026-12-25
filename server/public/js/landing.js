@@ -23,38 +23,42 @@
   // --- Тарифы ---
   function renderPlans(plans, me) {
     const grid = document.getElementById('plans-grid');
-    if (!grid) return;
-    const planNames = { free: 'Free', pro: 'Pro', proplus: 'Pro+' };
-    grid.innerHTML = plans.map((p) => {
+    if (!grid || !Array.isArray(plans)) return;
+
+    const meta = {
+      free: { name: 'Free', icon: '◉', a: '56,189,248', b: '79,124,255' },
+      pro: { name: 'Pro', icon: 'ϟ', a: '79,124,255', b: '139,92,246' },
+      proplus: { name: 'Pro+', icon: '◇', a: '139,92,246', b: '56,189,248' }
+    };
+
+    grid.innerHTML = plans.map((p, index) => {
+      const m = meta[p.key];
+      if (!m) return '';
+      const price = Number(p.priceRub) || 0;
       const current = me && me.plan === p.key
         ? '<div class="plan-current-tag">Ваш текущий тариф</div>' : '';
       const action = p.key === 'free'
-        ? '<button class="btn" data-plan="free">Начать бесплатно</button>'
-        : '<button class="btn btn-primary" data-plan="' + p.key + '">Выбрать ' + planNames[p.key] + '</button>';
+        ? '<button class="btn btn-ghost" data-plan="free">Начать бесплатно</button>'
+        : '<button class="btn btn-primary" type="button" disabled>Скоро</button>';
+      const features = (Array.isArray(p.features) ? p.features : [])
+        .map((f, i) => '<li style="--i:' + i + '">' + window.NEXUS.esc(f) + '</li>')
+        .join('');
+
       return `
-        <div class="card plan">
-          <h3>${planNames[p.key]}</h3>
+        <article class="card plan reveal in ${p.key === 'pro' ? 'plan-popular' : ''}"
+          style="--d:${index * 110}ms; --pa:${m.a}; --pb:${m.b}">
+          <div class="plan-head"><h3>${m.name}</h3><span class="plan-ic">${m.icon}</span></div>
           ${current}
-          <div class="plan-price">${p.priceRub === 0 ? '0 ₽' : p.priceRub + ' ₽'}<small>${p.priceRub === 0 ? ' навсегда' : ' / мес'}</small></div>
-          <ul>${p.features.map((f) => '<li>' + window.NEXUS.esc(f) + '</li>').join('')}</ul>
+          <div class="plan-price"><span class="amount">${price}</span>&nbsp;₽ <small>${price === 0 ? 'навсегда' : '/ мес'}</small></div>
+          <ul>${features}</ul>
           ${action}
-        </div>`;
+        </article>`;
     }).join('');
 
-    grid.querySelectorAll('[data-plan]').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (b.dataset.plan === 'free') {
-          const btn = document.getElementById('open-browser');
-          if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        // Покупка: гостю сначала нужно войти, чтобы покупка сохранилась за аккаунтом
-        const meNow = window.NEXUS.state.me;
-        if (!meNow || !meNow.user) {
-          window.NEXUS.openLoginModal();
-          return;
-        }
-        window.location.href = '/account.html?buy=' + b.dataset.plan;
+    grid.querySelectorAll('[data-plan="free"]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const launch = document.getElementById('open-browser');
+        if (launch) launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     });
   }
