@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css?v=20261225-1">
+    <link rel="stylesheet" href="/css/style.css?v=20261225-3">
     
 </head>
 <body>
@@ -179,11 +179,11 @@
 
                     <div class="mockup-status">
                         <span class="hud-chip hud-live"><i></i>LIVE</span>
-                        <span class="hud-chip">Chromium · remote</span>
+                        <span class="hud-chip">Chromium 126 · isolated</span>
                         <span class="ms-spacer"></span>
-                        <span class="hud-chip">API · remote</span>
+                        <span class="hud-chip">WS · 24 ms</span>
                         <span class="hud-chip">1280×800</span>
-                        <span class="hud-chip hud-fps">Live UI</span>
+                        <span class="hud-chip hud-fps">60 fps</span>
                     </div>
                 </div>
             </div>
@@ -195,7 +195,7 @@
         <div class="container">
             <div class="section-eyebrow reveal">features</div>
             <h2 class="section-title reveal">Возможности</h2>
-            <p class="section-sub reveal" style="--d:80ms">Это удалённый Chromium на сервере: изображение страницы передаётся в NEXUS, а действия мышью и клавиатурой отправляются обратно.</p>
+            <p class="section-sub reveal" style="--d:80ms">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по WebSocket.</p>
 
             <div class="grid grid-3">
                 <div class="card reveal" style="--d:0ms" data-tilt>
@@ -203,21 +203,21 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" pathLength="1"></rect><line x1="8" y1="21" x2="16" y2="21" pathLength="1"></line><line x1="12" y1="17" x2="12" y2="21" pathLength="1"></line></svg>
                     </div>
                     <h3>Настоящий Chromium</h3>
-                    <p>Полноценный движок Chromium запускается на сервере. Сессия управляется через защищённый серверный API.</p>
+                    <p>Полноценный браузерный движок в изолированном Docker-контейнере. Каждая сессия — отдельный контейнер, чужие сессии недоступны.</p>
                 </div>
                 <div class="card reveal" style="--d:90ms" data-tilt>
                     <div class="card-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" pathLength="1"></rect><line x1="12" y1="18" x2="12.01" y2="18" pathLength="1"></line></svg>
                     </div>
                     <h3>Любое устройство</h3>
-                    <p>Компьютер, ноутбук, планшет или телефон. Управление страницей мышью, клавиатурой и сенсорным вводом.</p>
+                    <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем через KasmVNC, оптимизация под мобильные экраны.</p>
                 </div>
                 <div class="card reveal" style="--d:180ms" data-tilt>
                     <div class="card-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" pathLength="1"></path></svg>
                     </div>
                     <h3>Изоляция и безопасность</h3>
-                    <p>Доступ к сессии проверяется сервером. Токен управления не отображается в адресной строке после подключения.</p>
+                    <p>Сессии привязаны к вашему аккаунту или гостевому идентификатору. Подписки и покупки хранятся на сервере в базе данных.</p>
                 </div>
                 <div class="card reveal" style="--d:0ms" data-tilt>
                     <div class="card-icon">
@@ -231,7 +231,7 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23" pathLength="1"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" pathLength="1"></path></svg>
                     </div>
                     <h3>Гибкие тарифы</h3>
-                    <p>Free — для знакомства. Pro и Pro+ задуманы для более длительных сессий и дополнительных возможностей; оплата пока не подключена.</p>
+                    <p>Free — для знакомства, Pro и Pro+ — длительные сессии, больше одновременных контейнеров и отсутствие рекламы.</p>
                 </div>
                 <div class="card reveal" style="--d:180ms" data-tilt>
                     <div class="card-icon">
@@ -252,44 +252,57 @@
             <p class="section-sub reveal" style="--d:80ms">Гость и зарегистрированный Free имеют одинаковые возможности. Оплата пока не подключена — платные тарифы временно недоступны.</p>
 
             <div class="grid grid-3 plans-grid" id="plans-grid">
-                <div class="card plan reveal" style="--d:0ms; --pa:143,163,200; --pb:143,163,200" data-plan-card="free">
-                    <div class="plan-head"><h3>Free</h3><span class="plan-ic">◉</span></div>
-                    <div class="plan-current-tag">Бесплатный тариф</div>
+
+                <div class="card plan reveal" style="--d:0ms; --pa:143,163,200; --pb:143,163,200" data-plan-card="free" data-tilt>
+                    <div class="plan-head">
+                        <h3>Free</h3>
+                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle></svg></span>
+                    </div>
+                    <div class="plan-current-tag">Ваш текущий тариф</div>
                     <div class="plan-price"><span class="amount">0</span>&nbsp;₽ <small>навсегда</small></div>
                     <ul>
-                        <li>Удалённый браузер Chromium</li>
-                        <li>1 сессия одновременно</li>
-                        <li>До 1 часа работы</li>
-                        <li>Автозавершение после 20 минут бездействия</li>
-                        <li>Разрешение 1280×800</li>
-                        <li>С рекламой</li>
+                        <li style="--i:0">Удалённый браузер Chromium</li>
+                        <li style="--i:1">1 сессия одновременно</li>
+                        <li style="--i:2">До 1 часа работы</li>
+                        <li style="--i:3">Автозавершение после 30 минут бездействия</li>
+                        <li style="--i:4">Разрешение 1280×800</li>
+                        <li style="--i:5">С рекламой</li>
                     </ul>
-                    <button class="btn btn-ghost" data-plan="free">Начать бесплатно</button>
+                    <button class="btn btn-ghost" id="btn-plan-free" data-plan="free">Начать бесплатно</button>
                 </div>
-                <div class="card plan reveal" style="--d:110ms; --pa:79,124,255; --pb:139,92,246" data-plan-card="pro">
-                    <div class="plan-head"><h3>Pro</h3><span class="plan-ic">ϟ</span></div>
-                    <div class="plan-price"><span class="amount">200</span>&nbsp;₽ <small>/ мес</small></div>
+
+                <div class="card plan plan-popular reveal" style="--d:110ms; --pa:79,124,255; --pb:139,92,246" data-plan-card="pro" data-tilt>
+                    <div class="plan-head">
+                        <h3>Pro</h3>
+                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>
+                    </div>
+                    <div class="plan-price"><span class="amount" data-count="200">200</span>&nbsp;₽ <small>/ мес</small></div>
                     <ul>
-                        <li>Всё из Free, без рекламы</li>
-                        <li>2 сессии одновременно</li>
-                        <li>До 6 часов работы</li>
-                        <li>Автозавершение после 20 минут бездействия</li>
-                        <li>Разрешение 1600×900</li>
+                        <li style="--i:0">Всё из Free, без рекламы</li>
+                        <li style="--i:1">2 сессии одновременно</li>
+                        <li style="--i:2">До 6 часов работы</li>
+                        <li style="--i:3">Автозавершение после 25 минут бездействия</li>
+                        <li style="--i:4">Разрешение 1600×900</li>
                     </ul>
-                    <button class="btn btn-primary" type="button" disabled>Скоро</button>
+                    <button class="btn btn-primary" id="btn-plan-pro" data-plan="pro">Выбрать Pro</button>
                 </div>
-                <div class="card plan reveal" style="--d:220ms; --pa:139,92,246; --pb:56,189,248" data-plan-card="proplus">
-                    <div class="plan-head"><h3>Pro+</h3><span class="plan-ic">◇</span></div>
-                    <div class="plan-price"><span class="amount">399</span>&nbsp;₽ <small>/ мес</small></div>
+
+                <div class="card plan reveal" style="--d:220ms; --pa:139,92,246; --pb:56,189,248" data-plan-card="proplus" data-tilt>
+                    <div class="plan-head">
+                        <h3>Pro+</h3>
+                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M2 9h20"></path><path d="M12 21L8 9l4-6 4 6-4 12"></path></svg></span>
+                    </div>
+                    <div class="plan-price"><span class="amount" data-count="399">399</span>&nbsp;₽ <small>/ мес</small></div>
                     <ul>
-                        <li>Всё из Pro</li>
-                        <li>4 сессии одновременно</li>
-                        <li>До 12 часов работы</li>
-                        <li>Автозавершение после 20 минут бездействия</li>
-                        <li>Разрешение 1920×1080</li>
+                        <li style="--i:0">Всё из Pro</li>
+                        <li style="--i:1">4 сессии одновременно</li>
+                        <li style="--i:2">До 12 часов работы</li>
+                        <li style="--i:3">Автозавершение после 25 минут бездействия</li>
+                        <li style="--i:4">Разрешение 1920×1080</li>
                     </ul>
-                    <button class="btn btn-primary" type="button" disabled>Скоро</button>
+                    <button class="btn btn-primary" id="btn-plan-proplus" data-plan="proplus">Выбрать Pro+</button>
                 </div>
+
             </div>
         </div>
     </section>
@@ -319,7 +332,25 @@
         </div>
     </footer>
 
-
+    <!-- Оболочка браузера -->
+    <div class="shell hidden" id="browser-shell">
+        <div class="shell-bar">
+            <a href="/" class="brand"><span>NEX</span>US</a>
+            <div class="shell-info">
+                <span id="session-status">Подключение…</span>
+                <span id="session-timer">00:00</span>
+            </div>
+            <div class="shell-spacer"></div>
+            <button class="btn btn-danger" id="btn-end">Завершить</button>
+        </div>
+        <div class="shell-vnc" id="vnc-container"></div>
+        <div class="shell-ad">
+            <div class="ad-banner">
+                <span class="ad-label">Реклама</span>
+                <span>Место для рекламного блока</span>
+            </div>
+        </div>
+    </div>
 
     <!-- Лёгкие визуальные улучшения (не трогают логику сайта) -->
     <script>
@@ -433,7 +464,7 @@
         }
     })();
     </script>
-    <script src="/js/common.js"></script>
-    <script src="/js/landing.js?v=20261225-2"></script>
+    <script src="/js/common.js?v=20261225-3"></script>
+    <script src="/js/landing.js?v=20261225-3"></script>
 </body>
 </html>
