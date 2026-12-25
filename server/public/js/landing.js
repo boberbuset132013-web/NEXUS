@@ -1,73 +1,93 @@
-/* NEXUS — лендинг: запуск сессии и блок тарифов. */
+/* NEXUS — лендинг: запуск браузера и выбор тарифов. */
 (function () {
   'use strict';
 
-  // --- Запуск сессии ---
   async function openBrowser(btn) {
     const status = document.getElementById('launch-status');
-    btn.disabled = true;
-    status.textContent = 'Создаю изолированную сессию Chromium… (первый запуск до 1–2 минут)';
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = 'Создаю изолированную сессию Chromium… (первый запуск может занять 1–2 минуты)';
     try {
-      const s = await window.NEXUS.api('/api/session', { method: 'POST', body: '{}' });
-      status.textContent = 'Сессия готова. Перенаправляю…';
-      window.location.href = s.url || s.shellUrl;
-    } catch (e) {
-      status.textContent = 'Ошибка: ' + e.message;
-      btn.disabled = false;
+      const session = await window.NEXUS.api('/api/session', { method: 'POST', body: '{}' });
+      if (status) status.textContent = 'Сессия готова. Перенаправляю…';
+      window.location.href = session.url || session.shellUrl;
+    } catch (error) {
+      if (status) status.textContent = 'Не удалось запустить браузер: ' + error.message;
+      if (btn) btn.disabled = false;
     }
   }
-  document.querySelectorAll('#open-browser, #open-browser-2').forEach((b) => {
-    b.addEventListener('click', () => openBrowser(b));
+
+  document.querySelectorAll('#open-browser, #open-browser-2').forEach((button) => {
+    button.addEventListener('click', () => openBrowser(button));
   });
 
-  // --- Тарифы ---
-  function renderPlans(plans, me) {
-    const grid = document.getElementById('plans-grid');
-    if (!grid || !Array.isArray(plans)) return;
+  // Не пересобираем карточки через API: сохраняем исходные иконки, эффекты и разметку Qwen.
+  const grid = document.getElementById('plans-grid');
+  const planStatus = document.getElementById('plan-status');
 
-    const meta = {
-      free: { name: 'Free', icon: '◉', a: '56,189,248', b: '79,124,255' },
-      pro: { name: 'Pro', icon: 'ϟ', a: '79,124,255', b: '139,92,246' },
-      proplus: { name: 'Pro+', icon: '◇', a: '139,92,246', b: '56,189,248' }
-    };
-
-    grid.innerHTML = plans.map((p, index) => {
-      const m = meta[p.key];
-      if (!m) return '';
-      const price = Number(p.priceRub) || 0;
-      const current = me && me.plan === p.key
-        ? '<div class="plan-current-tag">Ваш текущий тариф</div>' : '';
-      const action = p.key === 'free'
-        ? '<button class="btn btn-ghost" data-plan="free">Начать бесплатно</button>'
-        : '<button class="btn btn-primary" type="button" disabled>Скоро</button>';
-      const features = (Array.isArray(p.features) ? p.features : [])
-        .map((f, i) => '<li style="--i:' + i + '">' + window.NEXUS.esc(f) + '</li>')
-        .join('');
-
-      return `
-        <article class="card plan reveal in ${p.key === 'pro' ? 'plan-popular' : ''}"
-          style="--d:${index * 110}ms; --pa:${m.a}; --pb:${m.b}">
-          <div class="plan-head"><h3>${m.name}</h3><span class="plan-ic">${m.icon}</span></div>
-          ${current}
-          <div class="plan-price"><span class="amount">${price}</span>&nbsp;₽ <small>${price === 0 ? 'навсегда' : '/ мес'}</small></div>
-          <ul>${features}</ul>
-          ${action}
-        </article>`;
-    }).join('');
-
+  function setPlanStatus(message, isError) {
+    if (!planStatus) return;
+    planStatus.textContent = message || '';
+    planStatus.style.color = isError ? '#fbbf24' : '';
   }
 
-  const plansGrid = document.getElementById('plans-grid');
-  if (plansGrid) {
-    plansGrid.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-plan="free"]');
+  function markCurrentPlan(me) {
+    if (!grid) return;
+    grid.querySelectorAll('.plan-current-tag').forEach((tag) => tag.remove());
+    const key = me && me.plan ? me.plan : 'free';
+    const card = grid.querySelector('[data-plan-card="' + key + '"]');
+    if (!card) return;
+    const tag = document.createElement('div');
+    tag.className = 'plan-current-tag';
+    tag.textContent = 'Ваш текущий тариф';
+    const head = card.querySelector('.plan-head');
+    if (head) head.insertAdjacentElement('afterend', tag);
+  }
+
+  if (grid) {
+    grid.addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-plan]');
       if (!button) return;
-      const launch = document.getElementById('open-browser');
-      if (launch) launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const plan = button.dataset.plan;
+
+      if (plan === 'free') {
+        const launch = document.getElementById('open-browser');
+        if (launch) launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
+      let me = window.NEXUS.state.me;
+      if (!me) {
+        try { me = await window.NEXUS.loadMe(); } catch (_) {}
+      }
+      if (!me || !me.user) {
+        window.NEXUS.openLoginModal();
+        return;
+      }
+
+      const originalText = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Проверяем…';
+      setPlanStatus('Проверяем возможность подключения тарифа…', false);
+      try {
+        const result = await window.NEXUS.api('/api/billing/purchase', {
+          method: 'POST',
+          body: JSON.stringify({ plan }),
+        });
+        await window.NEXUS.loadMe();
+        markCurrentPlan(window.NEXUS.state.me);
+        setPlanStatus(result && result.demo
+          ? 'Демо-тариф активирован без списания денег.'
+          : 'Тариф обновлён.', false);
+      } catch (error) {
+        setPlanStatus(error.message || 'Не удалось подключить тариф.', true);
+      } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
     });
   }
 
-  window.NEXUS.loadMe().then((me) => window.NEXUS.api('/api/plans')).then((d) => {
-    renderPlans(d.plans, window.NEXUS.state.me);
-  }).catch((e) => console.error('Не удалось загрузить тарифы:', e));
+  window.NEXUS.loadMe()
+    .then(markCurrentPlan)
+    .catch((error) => console.error('Не удалось определить текущий тариф:', error));
 })();
