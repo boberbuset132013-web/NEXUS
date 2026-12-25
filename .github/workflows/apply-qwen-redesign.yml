@@ -1,5 +1,5 @@
 name: Apply prepared NEXUS homepage redesign
-# Retry after correcting verified payload part 08
+# Retry after correcting verified payload parts 08 and 15
 
 on:
   push:
