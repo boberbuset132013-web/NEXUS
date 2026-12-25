@@ -20,12 +20,43 @@ jobs:
           ref: main
           persist-credentials: true
 
-      - name: Validate and install prepared site files
+      - name: Verify payload, install homepage, and clean staging files
         shell: bash
         run: |
           set -euo pipefail
-          test -s .qwen-redesign.zip.b64
-          base64 --decode .qwen-redesign.zip.b64 > /tmp/qwen-redesign.zip
+
+          while read -r part expected; do
+            printf '%s  %s\n' "$expected" ".qwen-parts/$part" | sha256sum --check --status || {
+              echo "Payload part $part failed SHA-256 verification."
+              exit 1
+            }
+          done <<'HASHES'
+          00 cadf7cf3525a571653361650f00d822f30a22be3528e6063f04cf07913f5bee6
+          01 deb7e2f772dcae0917683f9ea4bc1c23bd4a999c944f78996ae74f94a9636b01
+          02 33c64f50278767b1e8d0be7e27c53643169d8aa6e35792f989b4d224075c21ce
+          03 0705a3211469365ddc865ac8a652ebea4cc4bb7334ddc85c8112b78a165cb4fc
+          04 80a7344673a548ca6289f4564518496c4ba56624d817a978092db24725cf21d4
+          05 35cfdcf3a0228326825f390cc8b531486e347938d9293f97ad894d664d0e00a9
+          06 17d27ffc57811d04e0f79536ba075ee3ea89abcda388214cfeffe5924e7cc5be
+          07 30798f0bcabb9324c30701f73216da2a4674247cc64fceb5a30b3d45b425b429
+          08 4a09fa87b2a6414dfd17ed31f171bb237e2dbe03d02b8dce2bad8ebefd9b94cb
+          09 39768590f554a4b8909a072cc6d1eb30b90f509219337382727d438da9663d6b
+          10 de630182d26a726cde61e91a20324beecc56d29a9a284dab1629cc4a6f2fc62c
+          11 9516640a67fc42c2ce7e5204db7047a21a5cea109a24ec44c504f057f17005fb
+          12 6b3a4753086576343ebc4d4c50b9f571685496e5461a2d18b9417abd91b9669e
+          13 74e93a0b35483a8e86b09e892d210fb8e60d53c992ccd46f28ee4c8a9db41d5d
+          14 5bf835d08e7791fcc6cec9a3422c877336348122b1767ee0ed6eb9047df6abea
+          15 4dc2f1f5291ff9278ac3e5cbb90c08ba580db344e97f144e5f0605ff08f5df77
+          16 1c9661e1a0a47b5ea175c566736d5e0be33127c43757c484ec951aefc4d593fe
+          17 8d77519e1022fe909c85adde957502b6bd5f2e4b24d3429f77975bb9df827f63
+          18 52a871f52690ad12e2fbe4cbd40c3f7c439f2df614b634f2fc9483eac2a599ed
+          19 2276f38bac836f1498c53ad1f0ae315d659f457b1612361e7e5a7e9fff227a70
+          20 c9cefe4218f4d1b118fa16194fb02781b11564a00ea968243ae4ffe167e09112
+          HASHES
+
+          cat .qwen-parts/{00..20} > /tmp/qwen-redesign.zip.b64
+          test "$(wc -c < /tmp/qwen-redesign.zip.b64)" -eq 20996
+          base64 --decode /tmp/qwen-redesign.zip.b64 > /tmp/qwen-redesign.zip
           unzip -tq /tmp/qwen-redesign.zip
           mkdir -p /tmp/qwen-redesign
           unzip -oq /tmp/qwen-redesign.zip -d /tmp/qwen-redesign
@@ -33,10 +64,9 @@ jobs:
           test -s /tmp/qwen-redesign/NEXUS_style_qwen.css
           install -m 0644 /tmp/qwen-redesign/NEXUS_index_qwen.html server/public/index.html
           install -m 0644 /tmp/qwen-redesign/NEXUS_style_qwen.css server/public/css/style.css
-          rm -f .qwen-redesign.zip.b64
-          rm -f .github/workflows/apply-qwen-redesign.yml
+          rm -rf .qwen-parts .qwen-redesign.zip.b64 .github/workflows/apply-qwen-redesign.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add server/public/index.html server/public/css/style.css .qwen-redesign.zip.b64 .github/workflows/apply-qwen-redesign.yml
+          git add -A
           git commit -m "Apply Qwen NEXUS homepage redesign"
           git push origin HEAD:main
