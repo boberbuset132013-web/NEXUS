@@ -1,123 +1,401 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NEXUS — удалённый браузер</title>
-<meta name="description" content="NEXUS: настоящий удалённый браузер Chromium в облаке. Запускай из любого устройства.">
-<link rel="icon" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Crect width="64" height="64" rx="14" fill="%230b0e14"/%3E%3Ctext x="32" y="45" font-family="Arial" font-size="36" font-weight="bold" fill="%234f7cff" text-anchor="middle"%3EN%3C/text%3E%3C/svg%3E'>
-<link rel="stylesheet" href="/css/style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXUS — удалённый браузер</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/style.css">
+    
 </head>
 <body>
 
-<nav class="nav">
-  <div class="container nav-inner">
-    <a class="brand" href="/">NEX<span>US</span></a>
-    <div class="nav-links">
-      <a href="/">Главная</a>
-      <a href="#features">Возможности</a>
-      <a href="#plans">Тарифы</a>
+    <!-- Многослойный фон: туманности, звёзды, лучи, сетка, горизонт, схема, частицы -->
+    <div class="bg" aria-hidden="true">
+        <div class="bg-nebula"></div>
+        <div class="bg-orb bg-orb-1"></div>
+        <div class="bg-orb bg-orb-2"></div>
+        <div class="bg-orb bg-orb-3"></div>
+        <div class="bg-stars"></div>
+        <div class="bg-stars bg-stars-2"></div>
+        <div class="bg-beams"><i></i><i></i></div>
+        <div class="bg-grid"></div>
+        <div class="bg-horizon"></div>
+        <svg class="bg-circuit" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
+            <defs>
+                <linearGradient id="nx-circ-a" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#8b5cf6"/>
+                </linearGradient>
+                <linearGradient id="nx-circ-b" x1="1" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#4f7cff"/>
+                </linearGradient>
+            </defs>
+            <g stroke="url(#nx-circ-a)" stroke-width="1.4" opacity=".55">
+                <path d="M1440 120h-180l-40 40h-120l-30 30v90"/>
+                <path d="M1440 260h-90l-50 50v120l-40 40h-160"/>
+                <path d="M1180 0v70l-40 40h-90"/>
+            </g>
+            <g fill="url(#nx-circ-a)">
+                <circle cx="1070" cy="280" r="3.4"/><circle cx="1100" cy="470" r="3.4"/>
+                <circle cx="1050" cy="110" r="3.4"/><circle cx="1260" cy="160" r="2.6"/>
+            </g>
+            <g stroke="url(#nx-circ-b)" stroke-width="1.4" opacity=".5">
+                <path d="M0 640h150l40-40h130l30-30v-110"/>
+                <path d="M0 780h110l60 60h180"/>
+                <path d="M240 900v-80l40-40h120"/>
+            </g>
+            <g fill="url(#nx-circ-b)">
+                <circle cx="350" cy="460" r="3.4"/><circle cx="350" cy="840" r="3.4"/>
+                <circle cx="400" cy="780" r="2.6"/><circle cx="190" cy="600" r="2.6"/>
+            </g>
+        </svg>
+        <div class="bg-scan"></div>
+        <div class="bg-particles">
+            <span style="--x:8%;  --s:3px; --t:19s; --dl:-2s"></span>
+            <span style="--x:22%; --s:2px; --t:26s; --dl:-9s"></span>
+            <span style="--x:37%; --s:4px; --t:22s; --dl:-14s"></span>
+            <span style="--x:52%; --s:2px; --t:29s; --dl:-5s"></span>
+            <span style="--x:66%; --s:3px; --t:24s; --dl:-18s"></span>
+            <span style="--x:78%; --s:2px; --t:27s; --dl:-11s"></span>
+            <span style="--x:89%; --s:4px; --t:21s; --dl:-7s"></span>
+            <span style="--x:95%; --s:2px; --t:30s; --dl:-22s"></span>
+        </div>
+        <div class="bg-vignette"></div>
     </div>
-    <div class="nav-right" id="nav-auth"></div>
-  </div>
-</nav>
 
-<header class="container hero">
-  <div>
-    <div class="hero-badge"><span class="dot"></span>Chromium работает на сервере — управляешь ты</div>
-    <h1>Твой браузер.<br><span class="grad">Твои правила.</span></h1>
-    <p>Запускай полноценный удалённый Chromium прямо из NEXUS. Настоящий браузер в изолированном контейнере — с телефона, планшета или компьютера.</p>
-    <div class="hero-actions">
-      <button class="btn btn-primary btn-lg" id="open-browser">
-        Открыть браузер
-      </button>
-      <a class="btn btn-lg btn-ghost" href="#plans">Смотреть тарифы</a>
-    </div>
-    <div class="status small muted" id="launch-status" style="margin-top:18px"></div>
-  </div>
-  <div class="mockup" aria-hidden="true">
-    <div class="mockup-bar">
-      <span class="mockup-dot" style="background:#f87171"></span>
-      <span class="mockup-dot" style="background:#fbbf24"></span>
-      <span class="mockup-dot" style="background:#34d399"></span>
-      <span class="mockup-url">nexus://browser</span>
-    </div>
-    <div class="mockup-body">
-      <div class="mini-logo">NEX<span>US</span></div>
-      <div class="mockup-search">Поиск в NEXUS Search</div>
-      <div class="mockup-tiles">
-        <div class="mockup-tile"></div><div class="mockup-tile"></div><div class="mockup-tile"></div>
-        <div class="mockup-tile"></div><div class="mockup-tile"></div><div class="mockup-tile"></div>
-      </div>
-    </div>
-  </div>
-</header>
+    <!-- Шапка -->
+    <nav class="nav" id="nav">
+        <div class="container nav-inner">
+            <a href="/" class="brand"><span>NEX</span>US</a>
+            <div class="nav-links" id="nav-links">
+                <a href="/">Главная</a>
+                <a href="#features" data-section="features">Возможности</a>
+                <a href="#plans" data-section="plans">Тарифы</a>
+            </div>
+            <div class="nav-right" id="nav-auth">
+                <div class="avatar" id="user-avatar"><span>N</span></div>
+            </div>
+        </div>
+    </nav>
 
-<section class="section" id="features">
-  <div class="container">
-    <h2 class="section-title">Возможности</h2>
-    <p class="section-sub">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по WebSocket.</p>
-    <div class="grid grid-3">
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></div>
-        <h3>Настоящий Chromium</h3>
-        <p>Полноценный браузерный движок в изолированном Docker-контейнере. Каждая сессия — отдельный контейнер, чужие сессии недоступны.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="14" height="12" rx="2"/><path d="M22 8v8M6 20h8"/></svg></div>
-        <h3>Любое устройство</h3>
-        <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем через KasmVNC, оптимизация под мобильные экраны.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
-        <h3>Изоляция и безопасность</h3>
-        <p>Сессии привязаны к вашему аккаунту или гостевому идентификатору. Подписки и покупки хранятся на сервере в базе данных.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L3 14h7l-1 8 10-12h-7z"/></svg></div>
-        <h3>Быстрый старт</h3>
-        <p>Одна кнопка — и сессия готова. Первый запуск занимает меньше двух минут, дальше — секунды.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v8M8 12h8"/><circle cx="12" cy="12" r="9"/></svg></div>
-        <h3>Гибкие тарифы</h3>
-        <p>Free — для знакомства, Pro и Pro+ — длительные сессии, больше одновременных контейнеров и отсутствие рекламы.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></svg></div>
-        <h3>Аккаунты Google и GitHub</h3>
-        <p>Вход без пароля через OAuth. Повторный вход восстанавливает аккаунт, покупки и подписку — с любого устройства.</p>
-      </div>
-    </div>
-  </div>
-</section>
+    <!-- Герой -->
+    <header class="hero container" id="top">
+        <div class="hero-content">
+            <div class="hero-badge">
+                <span class="dot"></span>
+                Chromium работает на сервере — управляешь ты
+            </div>
+            <h1>Твой браузер.<br><span class="grad">Твои правила.</span></h1>
+            <p>Запускай полноценный удалённый Chromium прямо из NEXUS. Настоящий браузер в изолированном контейнере — с телефона, планшета или компьютера.</p>
+            <div class="hero-actions">
+                <button class="btn btn-primary btn-lg" id="open-browser">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+                    Открыть браузер
+                </button>
+                <a href="#plans" class="btn btn-ghost btn-lg">Смотреть тарифы</a>
+            </div>
+            <div class="small muted" id="launch-status" role="status" aria-live="polite"></div>
+        </div>
 
-<section class="section" id="plans">
-  <div class="container">
-    <h2 class="section-title">Тарифы</h2>
-    <p class="section-sub">Гость и зарегистрированный Free имеют одинаковые возможности. Оплата пока не подключена — платные тарифы временно недоступны.</p>
-    <div class="grid grid-3" id="plans-grid"></div>
-  </div>
-</section>
+        <!-- Реалистичное окно браузера -->
+        <div class="mockup-wrap" data-parallax="0.06">
+            <div class="mockup-halo"></div>
+            <div class="mockup-float">
+                <div class="mockup" data-tilt>
+                    <div class="mockup-tabs">
+                        <div class="mockup-dots">
+                            <span class="mockup-dot red"></span>
+                            <span class="mockup-dot yellow"></span>
+                            <span class="mockup-dot green"></span>
+                        </div>
+                        <div class="mockup-tab active">
+                            <i class="tab-fav" style="--c:#34d399"></i>
+                            <span class="tab-title">Новая вкладка</span>
+                            <span class="tab-x">×</span>
+                        </div>
+                        <div class="mockup-tab inactive">
+                            <i class="tab-fav" style="--c:#ff4e45"></i>
+                            <span class="tab-title">YouTube</span>
+                            <span class="tab-x">×</span>
+                        </div>
+                        <span class="tab-new">+</span>
+                    </div>
 
-<section class="section">
-  <div class="container">
-    <div class="cta">
-      <h2 style="font-size:32px;margin-bottom:10px">Начни пользоваться NEXUS</h2>
-      <p class="muted" style="margin-bottom:28px">Никакой установки. Открой браузер прямо сейчас.</p>
-      <button class="btn btn-primary btn-lg" id="open-browser-2">Открыть браузер</button>
-    </div>
-  </div>
-</section>
+                    <div class="mockup-bar">
+                        <span class="mb-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg></span>
+                        <span class="mb-icon disabled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
+                        <span class="mb-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></span>
+                        <span class="mockup-url"><i class="lock"></i>nexus://newtab</span>
+                        <span class="mb-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
+                        <span class="mb-avatar">N</span>
+                        <span class="mb-icon"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="19" r="1.7"></circle></svg></span>
+                    </div>
 
-<footer class="footer">
-  <div class="container">
-    <span>NEXUS — удалённый браузер. Прототип.</span>
-    <span>Не заявляем анонимность: исходящий IP — это IP сервера.</span>
-  </div>
-</footer>
+                    <div class="mockup-bookmarks">
+                        <span class="bm"><i style="--c:#ff4e45"></i>YouTube</span>
+                        <span class="bm"><i style="--c:#c9d1d9"></i>GitHub</span>
+                        <span class="bm"><i style="--c:#62a8c9"></i>Habr</span>
+                        <span class="bm"><i style="--c:#8b5cf6"></i>Docs</span>
+                        <span class="bm"><i style="--c:#fbbf24"></i>Mail</span>
+                    </div>
 
-<script src="/js/common.js"></script>
-<script src="/js/landing.js"></script>
+                    <div class="mockup-body">
+                        <div class="mini-logo"><span>NEX</span>US</div>
+                        <div class="mockup-search">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            <span class="search-text">Поиск в NEXUS Search<span class="caret"></span></span>
+                            <span class="search-kbd">⌘K</span>
+                        </div>
+                        <div class="mockup-tiles">
+                            <div class="mockup-tile" style="--tc:255,78,69">
+                                <span class="tile-ic"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></span>
+                                <span class="tile-name">YouTube</span>
+                            </div>
+                            <div class="mockup-tile" style="--tc:201,209,217">
+                                <span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></span>
+                                <span class="tile-name">GitHub</span>
+                            </div>
+                            <div class="mockup-tile" style="--tc:148,180,255">
+                                <span class="tile-ic tile-letter">W</span>
+                                <span class="tile-name">Wikipedia</span>
+                            </div>
+                            <div class="mockup-tile" style="--tc:98,168,201">
+                                <span class="tile-ic tile-letter">H</span>
+                                <span class="tile-name">Habr</span>
+                            </div>
+                            <div class="mockup-tile" style="--tc:251,191,36">
+                                <span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><polyline points="22,6 12,13 2,6"></polyline></svg></span>
+                                <span class="tile-name">Mail</span>
+                            </div>
+                            <div class="mockup-tile" style="--tc:52,211,153">
+                                <span class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg></span>
+                                <span class="tile-name">Maps</span>
+                            </div>
+                        </div>
+                        <div class="mockup-scanline"></div>
+                    </div>
+
+                    <div class="mockup-status">
+                        <span class="hud-chip hud-live"><i></i>LIVE</span>
+                        <span class="hud-chip">Chromium · remote</span>
+                        <span class="ms-spacer"></span>
+                        <span class="hud-chip">API · remote</span>
+                        <span class="hud-chip">1280×800</span>
+                        <span class="hud-chip hud-fps">Live UI</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Возможности -->
+    <section id="features" class="section section-features">
+        <div class="container">
+            <div class="section-eyebrow reveal">features</div>
+            <h2 class="section-title reveal">Возможности</h2>
+            <p class="section-sub reveal" style="--d:80ms">Это удалённый Chromium на сервере: изображение страницы передаётся в NEXUS, а действия мышью и клавиатурой отправляются обратно.</p>
+
+            <div class="grid grid-3">
+                <div class="card reveal" style="--d:0ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" pathLength="1"></rect><line x1="8" y1="21" x2="16" y2="21" pathLength="1"></line><line x1="12" y1="17" x2="12" y2="21" pathLength="1"></line></svg>
+                    </div>
+                    <h3>Настоящий Chromium</h3>
+                    <p>Полноценный движок Chromium запускается на сервере. Сессия управляется через защищённый серверный API.</p>
+                </div>
+                <div class="card reveal" style="--d:90ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" pathLength="1"></rect><line x1="12" y1="18" x2="12.01" y2="18" pathLength="1"></line></svg>
+                    </div>
+                    <h3>Любое устройство</h3>
+                    <p>Компьютер, ноутбук, планшет или телефон. Управление страницей мышью, клавиатурой и сенсорным вводом.</p>
+                </div>
+                <div class="card reveal" style="--d:180ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" pathLength="1"></path></svg>
+                    </div>
+                    <h3>Изоляция и безопасность</h3>
+                    <p>Доступ к сессии проверяется сервером. Токен управления не отображается в адресной строке после подключения.</p>
+                </div>
+                <div class="card reveal" style="--d:0ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" pathLength="1"></polygon></svg>
+                    </div>
+                    <h3>Быстрый старт</h3>
+                    <p>Одна кнопка — и сессия готова. Первый запуск занимает меньше двух минут, дальше — секунды.</p>
+                </div>
+                <div class="card reveal" style="--d:90ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23" pathLength="1"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" pathLength="1"></path></svg>
+                    </div>
+                    <h3>Гибкие тарифы</h3>
+                    <p>Free — для знакомства. Pro и Pro+ задуманы для более длительных сессий и дополнительных возможностей; оплата пока не подключена.</p>
+                </div>
+                <div class="card reveal" style="--d:180ms" data-tilt>
+                    <div class="card-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" pathLength="1"></path><circle cx="12" cy="7" r="4" pathLength="1"></circle></svg>
+                    </div>
+                    <h3>Аккаунты Google и GitHub</h3>
+                    <p>Вход без пароля через OAuth. Повторный вход восстанавливает аккаунт, покупки и подписку — с любого устройства.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Тарифы -->
+    <section id="plans" class="section section-plans">
+        <div class="container">
+            <div class="section-eyebrow reveal">pricing</div>
+            <h2 class="section-title reveal">Тарифы</h2>
+            <p class="section-sub reveal" style="--d:80ms">Гость и зарегистрированный Free имеют одинаковые возможности. Оплата пока не подключена — платные тарифы временно недоступны.</p>
+
+            <div class="grid grid-3 plans-grid" id="plans-grid">
+            </div>
+        </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section section-cta">
+        <div class="container">
+            <div class="cta reveal">
+                <div class="section-eyebrow">launch</div>
+                <h2>Начни пользоваться NEXUS</h2>
+                <p class="muted mt">Никакой установки. Открой браузер прямо сейчас.</p>
+                <div class="mt row cta-row">
+                    <button class="btn btn-primary btn-lg" id="open-browser-2">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+                        Открыть браузер
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Футер -->
+    <footer class="footer">
+        <div class="container">
+            <div>NEXUS — удалённый браузер. Прототип.</div>
+            <div class="muted">Не заявляем анонимность: исходящий IP — это IP сервера.</div>
+        </div>
+    </footer>
+
+
+
+    <!-- Лёгкие визуальные улучшения (не трогают логику сайта) -->
+    <script>
+    (function () {
+        var d = document, root = d.documentElement;
+        root.classList.add('js');
+        var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var coarse = matchMedia('(pointer: coarse)').matches;
+
+        /* Шапка: уплотнение при скролле */
+        var nav = d.getElementById('nav');
+        function onNav() { if (nav) nav.classList.toggle('scrolled', scrollY > 10); }
+        addEventListener('scroll', onNav, { passive: true }); onNav();
+
+        /* Активный пункт меню */
+        var links = d.querySelectorAll('#nav-links a[data-section]');
+        if ('IntersectionObserver' in window && links.length) {
+            var secObs = new IntersectionObserver(function (es) {
+                es.forEach(function (e) {
+                    if (!e.isIntersecting) return;
+                    links.forEach(function (a) {
+                        a.classList.toggle('active', a.dataset.section === e.target.id);
+                    });
+                });
+            }, { rootMargin: '-40% 0px -55% 0px' });
+            ['features', 'plans'].forEach(function (id) {
+                var s = d.getElementById(id); if (s) secObs.observe(s);
+            });
+        }
+
+        /* Появление блоков + счётчики цен */
+        function countUp(el) {
+            var target = parseInt(el.dataset.count, 10);
+            if (isNaN(target)) return;
+            if (reduced) { el.textContent = target; return; }
+            var t0 = null, dur = 950;
+            function step(t) {
+                if (!t0) t0 = t;
+                var p = Math.min((t - t0) / dur, 1);
+                p = 1 - Math.pow(1 - p, 3);
+                el.textContent = Math.round(target * p);
+                if (p < 1) requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        }
+        var reveals = d.querySelectorAll('.reveal');
+        if ('IntersectionObserver' in window && !reduced) {
+            var io = new IntersectionObserver(function (es) {
+                es.forEach(function (e) {
+                    if (!e.isIntersecting) return;
+                    e.target.classList.add('in');
+                    e.target.querySelectorAll('[data-count]').forEach(countUp);
+                    io.unobserve(e.target);
+                });
+            }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+            reveals.forEach(function (el) { io.observe(el); });
+        } else {
+            reveals.forEach(function (el) { el.classList.add('in'); });
+        }
+
+        /* Наклон карточек + свечение за курсором */
+        if (!coarse && !reduced) {
+            d.querySelectorAll('[data-tilt]').forEach(function (el) {
+                el.addEventListener('pointermove', function (ev) {
+                    var r = el.getBoundingClientRect();
+                    var x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+                    el.style.setProperty('--ry', ((x - .5) * 7).toFixed(2) + 'deg');
+                    el.style.setProperty('--rx', ((.5 - y) * 7).toFixed(2) + 'deg');
+                    el.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+                    el.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+                });
+                el.addEventListener('pointerleave', function () {
+                    el.style.setProperty('--rx', '0deg');
+                    el.style.setProperty('--ry', '0deg');
+                });
+            });
+        }
+
+        /* Волна при нажатии на кнопки */
+        if (!reduced) {
+            d.addEventListener('pointerdown', function (ev) {
+                var btn = ev.target.closest && ev.target.closest('.btn');
+                if (!btn || btn.disabled) return;
+                var r = btn.getBoundingClientRect();
+                var s = d.createElement('span');
+                var size = Math.max(r.width, r.height) * 2;
+                s.className = 'ripple';
+                s.style.width = s.style.height = size + 'px';
+                s.style.left = (ev.clientX - r.left - size / 2) + 'px';
+                s.style.top = (ev.clientY - r.top - size / 2) + 'px';
+                btn.appendChild(s);
+                s.addEventListener('animationend', function () { s.remove(); });
+            });
+        }
+
+        /* Параллакс мокапа */
+        var pxEls = d.querySelectorAll('[data-parallax]');
+        if (pxEls.length && !reduced && !coarse && innerWidth > 960) {
+            var tick = false;
+            function px() {
+                tick = false;
+                pxEls.forEach(function (el) {
+                    var f = parseFloat(el.dataset.parallax) || 0;
+                    el.style.transform = 'translate3d(0,' + (scrollY * -f).toFixed(1) + 'px,0)';
+                });
+            }
+            addEventListener('scroll', function () {
+                if (!tick) { tick = true; requestAnimationFrame(px); }
+            }, { passive: true });
+            px();
+        }
+    })();
+    </script>
+    <script src="/js/common.js"></script>
+    <script src="/js/landing.js"></script>
 </body>
 </html>
