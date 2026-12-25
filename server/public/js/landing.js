@@ -55,11 +55,15 @@
         </article>`;
     }).join('');
 
-    grid.querySelectorAll('[data-plan="free"]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const launch = document.getElementById('open-browser');
-        if (launch) launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
+  }
+
+  const plansGrid = document.getElementById('plans-grid');
+  if (plansGrid) {
+    plansGrid.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-plan="free"]');
+      if (!button) return;
+      const launch = document.getElementById('open-browser');
+      if (launch) launch.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }
 
