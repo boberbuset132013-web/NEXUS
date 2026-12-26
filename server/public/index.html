@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e14">
 <title>NEXUS — удалённый браузер</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%234f7cff'/%3E%3Cstop%20offset='1'%20stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='url(%23g)'/%3E%3Cpath%20d='M20%2044V20h6l12%2016V20h6v24h-6L26%2028v16z'%20fill='%23fff'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%234f7cff'/%3E%3Cstop%20offset='1'%20stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='url(%23g)'/%3E%3Cpath%20d='M20%2044V20h6l12%2016V20h6v24h-6L26%2028v16z'%20fill='%23fff'/%3E%3C/svg%3E">
 <script>
 (function () {
     var r = document.documentElement;
@@ -372,7 +374,6 @@
     var hasIO = 'IntersectionObserver' in window;
     function isLite() { return root.classList.contains('lite'); }
 
-    /* ---------- класс устройства ---------- */
     var devTick = null;
     function device() {
         var w = innerWidth;
@@ -385,12 +386,10 @@
     addEventListener('resize', function () { clearTimeout(devTick); devTick = setTimeout(device, 140); }, { passive: true });
     addEventListener('orientationchange', function () { setTimeout(device, 240); }, { passive: true });
 
-    /* ---------- блик карточки живёт один проход ---------- */
     [].slice.call(d.querySelectorAll('.shine')).forEach(function (s) {
         s.addEventListener('animationend', function () { if (s.parentNode) s.parentNode.removeChild(s); });
     });
 
-    /* ---------- первый экран: цепочка стартует сразу при открытии ---------- */
     var chainNodes = [].slice.call(d.querySelectorAll('.hero-content [data-chain]'))
         .sort(function (a, b) { return (+a.dataset.chain) - (+b.dataset.chain); });
     var mockNodes = [].slice.call(d.querySelectorAll('.mockup-wrap [data-anim]'));
@@ -458,7 +457,6 @@
         requestAnimationFrame(step);
     }
 
-    /* ---------- остальное подгружается по мере скролла ---------- */
     function armScroll() {
         if (!hasIO || reduce) { playList(revealNodes); return; }
         warmIO = new IntersectionObserver(function (es) {
@@ -470,7 +468,6 @@
         revealNodes.forEach(function (n) { warmIO.observe(n); playIO.observe(n); });
     }
 
-    /* ---------- предпросмотр ---------- */
     var mockLoad = $('mock-load'), urlEl = $('url-type'), tilesBox = $('mock-tiles'), mbEl = $('tick-mb');
     var loadEnd = null, busyT = null, mbIv = null, typeTimer = null, spinTimer = null, tickTimer = null;
 
@@ -490,10 +487,7 @@
         }
         if (mbEl && !reduce) {
             var v = parseFloat(mbEl.textContent) || 0;
-            mbIv = setInterval(function () {
-                v += Math.random() * 0.22;
-                mbEl.textContent = v.toFixed(1);
-            }, 130);
+            mbIv = setInterval(function () { v += Math.random() * 0.22; mbEl.textContent = v.toFixed(1); }, 130);
             setTimeout(function () { clearInterval(mbIv); }, ms);
         }
     }
@@ -501,12 +495,8 @@
         if (!urlEl) return;
         clearTimeout(typeTimer);
         if (reduce || isLite()) { urlEl.textContent = text; return; }
-        var i = 0;
-        urlEl.textContent = '';
-        (function step() {
-            urlEl.textContent = text.slice(0, ++i);
-            if (i < text.length) typeTimer = setTimeout(step, 34);
-        })();
+        var i = 0; urlEl.textContent = '';
+        (function step() { urlEl.textContent = text.slice(0, ++i); if (i < text.length) typeTimer = setTimeout(step, 34); })();
     }
     function refreshStats() {
         var p = $('tick-ping'), f = $('tick-fps');
@@ -515,31 +505,20 @@
     }
     function restaggerTiles() {
         if (!tilesBox) return;
-        [].slice.call(tilesBox.children).forEach(function (t, i) {
-            t.style.setProperty('--ad', (i * 55) + 'ms');
-            replay(t);
-        });
+        [].slice.call(tilesBox.children).forEach(function (t, i) { t.style.setProperty('--ad', (i * 55) + 'ms'); replay(t); });
     }
     function reloadPreview() {
         var btn = $('mock-reload');
         if (btn) {
             clearTimeout(spinTimer);
-            btn.classList.remove('spinning');
-            void btn.offsetWidth;
-            btn.classList.add('spinning');
+            btn.classList.remove('spinning'); void btn.offsetWidth; btn.classList.add('spinning');
             spinTimer = setTimeout(function () { btn.classList.remove('spinning'); }, 700);
         }
-        runLoad(950);
-        refreshStats();
-        restaggerTiles();
-        typeUrl(currentUrl());
+        runLoad(950); refreshStats(); restaggerTiles(); typeUrl(currentUrl());
     }
     function startTicks() {
         if (tickTimer || reduce) return;
-        tickTimer = setInterval(function () {
-            if (!mockAwake || d.hidden || isLite()) return;
-            refreshStats();
-        }, 2600);
+        tickTimer = setInterval(function () { if (!mockAwake || d.hidden || isLite()) return; refreshStats(); }, 2600);
     }
     function stopTicks() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
 
@@ -557,7 +536,6 @@
         mockIO.observe(wrap);
     }
 
-    /* ---------- вкладки предпросмотра ---------- */
     var TAB_KINDS = [
         { key: 'newtab', title: 'Новая вкладка', url: 'nexus://newtab', c: '52,211,153', plain: true },
         { key: 'youtube', title: 'YouTube', url: 'youtube.com', c: '255,59,48', svg: '<rect x="1" y="4.5" width="22" height="15" rx="4.6" fill="currentColor"/><path d="M10 8.5 16.4 12 10 15.5z" fill="#fff"/>' },
@@ -576,20 +554,16 @@
         if (!tab || tab.classList.contains('active')) return;
         tabs().forEach(function (t) {
             var on = t === tab;
-            t.classList.toggle('active', on);
-            t.classList.toggle('inactive', !on);
+            t.classList.toggle('active', on); t.classList.toggle('inactive', !on);
             t.setAttribute('aria-pressed', String(on));
         });
-        runLoad(640);
-        typeUrl(currentUrl());
-        refreshStats();
+        runLoad(640); typeUrl(currentUrl()); refreshStats();
     }
     function closeTab(tab) {
         var list = tabs();
         if (list.length <= 1) { activate(list[0]); return; }
         var wasActive = tab.classList.contains('active');
-        var next = tab.nextElementSibling && tab.nextElementSibling.classList.contains('mockup-tab')
-            ? tab.nextElementSibling : tab.previousElementSibling;
+        var next = tab.nextElementSibling && tab.nextElementSibling.classList.contains('mockup-tab') ? tab.nextElementSibling : tab.previousElementSibling;
         tab.classList.add('closing');
         setTimeout(function () {
             tab.remove();
@@ -605,11 +579,8 @@
         var el = d.createElement('div');
         el.className = 'mockup-tab inactive opening';
         el.dataset.tab = kind.key;
-        el.setAttribute('role', 'button');
-        el.setAttribute('tabindex', '0');
-        el.setAttribute('aria-pressed', 'false');
-        el.innerHTML = (kind.plain
-            ? '<i class="tab-fav"></i>'
+        el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-pressed', 'false');
+        el.innerHTML = (kind.plain ? '<i class="tab-fav"></i>'
             : '<span class="tab-fav img" style="--c:' + kind.c + '"><svg class="bico" viewBox="0 0 24 24" aria-hidden="true">' + kind.svg + '</svg></span>')
             + '<span class="tab-title">' + kind.title + '</span>'
             + '<span class="tab-x" role="button" tabindex="-1" aria-label="Закрыть вкладку">×</span>';
@@ -641,14 +612,10 @@
             if (!tile) return;
             var ic = tile.querySelector('.tile-ic');
             if (ic && !reduce && !isLite()) {
-                ic.classList.remove('tap');
-                void ic.offsetWidth;
-                ic.classList.add('tap');
+                ic.classList.remove('tap'); void ic.offsetWidth; ic.classList.add('tap');
                 setTimeout(function () { ic.classList.remove('tap'); }, 470);
             }
-            addGlint(tile, e.clientX, e.clientY, 110);
-            runLoad(700);
-            refreshStats();
+            runLoad(700); refreshStats();
         });
         tilesBox.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -657,7 +624,6 @@
         });
     }
 
-    /* ---------- запуск: первый экран без ожидания ---------- */
     function ambient() { root.classList.toggle('ambient', !reduce && !d.hidden); }
     function progress(v) { var l = $('boot-line'); if (l) l.style.setProperty('--p', v); }
 
@@ -670,29 +636,19 @@
         chainNodes.forEach(function (n) { n.classList.add('primed'); });
         mockNodes.forEach(function (n) { n.classList.add('primed'); });
         requestAnimationFrame(function () {
-            ambient();
-            measure();
+            ambient(); measure();
             if (reduce) {
                 playList(chainNodes); playList(mockNodes); playList(revealNodes);
                 if (urlEl) urlEl.textContent = currentUrl();
-            } else {
-                setTimeout(playChain, 40);
-            }
-            armScroll();
-            armMockup();
-            watchdog();
+            } else { setTimeout(playChain, 40); }
+            armScroll(); armMockup(); watchdog();
         });
     }
 
-    d.addEventListener('visibilitychange', function () {
-        ambient();
-        if (d.hidden) stopTicks(); else if (mockAwake) startTicks();
-    });
-
+    d.addEventListener('visibilitychange', function () { ambient(); if (d.hidden) stopTicks(); else if (mockAwake) startTicks(); });
     progress(0.35);
     requestAnimationFrame(function () { requestAnimationFrame(release); });
 
-    /* ---------- авто-снижение качества ---------- */
     function watchdog() {
         if (reduce || isLite()) return;
         var samples = [], last = performance.now(), n = 0;
@@ -703,16 +659,13 @@
             if (!samples.length) return;
             samples.sort(function (a, b) { return a - b; });
             if (samples[Math.floor(samples.length / 2)] > 24) {
-                root.classList.add('lite');
-                resetPx();
-                stopTicks();
+                root.classList.add('lite'); resetPx(); stopTicks();
                 d.querySelectorAll('.primed').forEach(function (el) { el.classList.remove('primed'); });
             }
         }
         setTimeout(function () { requestAnimationFrame(tick); }, 700);
     }
 
-    /* ---------- скролл: один rAF ---------- */
     var nav = $('nav'), navBar = $('nav-progress'), bgDepth = $('bg-depth');
     var pxEls = [].slice.call(d.querySelectorAll('[data-parallax]'));
     var docH = 1, ticking = false;
@@ -740,7 +693,6 @@
     if ('ResizeObserver' in window) new ResizeObserver(measure).observe(d.body);
     measure(); frame();
 
-    /* ---------- оттенок по разделам ---------- */
     var HUES = { top: '79,124,255', features: '79,124,255', plans: '139,92,246', launch: '56,189,248' };
     var links = [].slice.call(d.querySelectorAll('#nav-links a[data-section]'));
     if (hasIO) {
@@ -755,17 +707,12 @@
         ['top', 'features', 'plans', 'launch'].forEach(function (id) { var s = $(id); if (s) secIO.observe(s); });
     }
 
-    /* ---------- наклон и подсветка только внутри карточек ---------- */
     if (!touch && !reduce) {
         d.querySelectorAll('[data-tilt]').forEach(function (el) {
             var queued = false, px = 0, py = 0;
             function write() {
                 queued = false;
-                if (isLite()) {
-                    el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg');
-                    el.style.setProperty('--mx', '50%'); el.style.setProperty('--my', '50%');
-                    return;
-                }
+                if (isLite()) { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); el.style.setProperty('--mx', '50%'); el.style.setProperty('--my', '50%'); return; }
                 el.style.setProperty('--ry', ((px - .5) * 6).toFixed(2) + 'deg');
                 el.style.setProperty('--rx', ((.5 - py) * 6).toFixed(2) + 'deg');
                 el.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
@@ -773,43 +720,31 @@
             }
             el.addEventListener('pointermove', function (ev) {
                 var r = el.getBoundingClientRect();
-                px = (ev.clientX - r.left) / r.width;
-                py = (ev.clientY - r.top) / r.height;
+                px = (ev.clientX - r.left) / r.width; py = (ev.clientY - r.top) / r.height;
                 if (!queued) { queued = true; requestAnimationFrame(write); }
             }, { passive: true });
-            el.addEventListener('pointerleave', function () {
-                el.style.setProperty('--rx', '0deg');
-                el.style.setProperty('--ry', '0deg');
-            });
+            el.addEventListener('pointerleave', function () { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); });
         });
     }
 
-    /* ---------- магнитное содержимое главных кнопок ---------- */
     if (!touch && !reduce) {
         d.querySelectorAll('.btn-primary .btn-in').forEach(function (inner) {
             var btn = inner.parentNode, q = false, mx = 0, my = 0;
             function w() {
                 q = false;
-                if (isLite() || btn.classList.contains('pressed')) {
-                    inner.style.setProperty('--mag-x', '0px'); inner.style.setProperty('--mag-y', '0px'); return;
-                }
+                if (isLite() || btn.classList.contains('pressed')) { inner.style.setProperty('--mag-x', '0px'); inner.style.setProperty('--mag-y', '0px'); return; }
                 inner.style.setProperty('--mag-x', mx.toFixed(1) + 'px');
                 inner.style.setProperty('--mag-y', my.toFixed(1) + 'px');
             }
             btn.addEventListener('pointermove', function (e) {
                 var r = btn.getBoundingClientRect();
-                mx = ((e.clientX - r.left) / r.width - .5) * 11;
-                my = ((e.clientY - r.top) / r.height - .5) * 7;
+                mx = ((e.clientX - r.left) / r.width - .5) * 11; my = ((e.clientY - r.top) / r.height - .5) * 7;
                 if (!q) { q = true; requestAnimationFrame(w); }
             }, { passive: true });
-            btn.addEventListener('pointerleave', function () {
-                mx = 0; my = 0;
-                if (!q) { q = true; requestAnimationFrame(w); }
-            });
+            btn.addEventListener('pointerleave', function () { mx = 0; my = 0; if (!q) { q = true; requestAnimationFrame(w); } });
         });
     }
 
-    /* ---------- нажатие: плавное сжатие + блики ---------- */
     var PRESS = '.btn, .tb-btn, .search-go, .tab-new, .avatar';
     function addGlint(el, clientX, clientY, size) {
         if (reduce || isLite()) return;
@@ -844,10 +779,7 @@
             el.classList.remove('pressed');
             if (reduce || isLite()) { el.style.transformOrigin = ''; return; }
             el.classList.add('bloom');
-            setTimeout(function () {
-                el.classList.remove('bloom');
-                el.style.transformOrigin = '';
-            }, 520);
+            setTimeout(function () { el.classList.remove('bloom'); el.style.transformOrigin = ''; }, 520);
         });
     }
     d.addEventListener('pointerdown', function (e) {
