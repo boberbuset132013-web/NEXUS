@@ -1,166 +1,188 @@
-/* NEXUS landing page wiring. Keeps the visual design separate from app behavior. */
+/* NEXUS — проводка лендинга: запуск сессии, тарифы, аккаунт, демо-режим.
+   Все кнопки имеют видимую обратную связь: спиннер (.btn.loading),
+   плашки-статусы (.notice / .notice-warn), перестановка метки текущего
+   тарифа. Без бэкенда сайт честно уходит в демо-режим вместо мёртвых кнопок. */
 (function () {
-  'use strict';
+'use strict';
+if (window.__NEXUS_APP__) return;
+window.__NEXUS_APP__ = true;
 
-  function loadScript(src) {
-    return new Promise(function (resolve, reject) {
-      var script = document.createElement('script');
-      script.src = src;
-      script.onload = resolve;
-      script.onerror = function () { reject(new Error('Не удалось загрузить ' + src)); };
-      document.head.appendChild(script);
+function ready(fn) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
+  else fn();
+}
+function loadScript(src) {
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = function () { reject(new Error('Не удалось загрузить ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+
+ready(async function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var heroActions = document.querySelector('.hero-actions');
+  var plansGrid = document.getElementById('plans-grid');
+
+  /* ---------- плашки статуса (role=status, скрыты пока пустые) ---------- */
+  function makeNotice(id) {
+    var el = document.createElement('div');
+    el.className = 'notice hidden';
+    el.id = id;
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    return el;
+  }
+  var actionNotice = null, planNotice = null;
+  if (heroActions) { actionNotice = makeNotice('nexus-action-status'); heroActions.insertAdjacentElement('afterend', actionNotice); }
+  if (plansGrid) { planNotice = makeNotice('nexus-plan-status'); plansGrid.insertAdjacentElement('afterend', planNotice); }
+
+  function say(el, text, isWarn) {
+    if (!el) return;
+    if (!text) { el.textContent = ''; el.classList.add('hidden'); el.classList.remove('notice-warn'); return; }
+    el.textContent = text;
+    el.classList.toggle('notice-warn', !!isWarn);
+    el.classList.remove('hidden');
+  }
+
+  /* ---------- занятость кнопки: спиннер + блокировка ---------- */
+  function setBusy(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('loading', !!on);
+    btn.disabled = !!on;
+    btn.setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+
+  /* ---------- бэкенд или демо ---------- */
+  var N = null, demo = false;
+  try {
+    if (!window.NEXUS) await loadScript('/js/common.js');
+    N = window.NEXUS || null;
+  } catch (e) { N = null; }
+  demo = !N;
+
+  var DEMO_PLAN_KEY = 'nexus-demo-plan';
+  function demoPlan() { try { return localStorage.getItem(DEMO_PLAN_KEY) || 'free'; } catch (e) { return 'free'; } }
+  function setDemoPlan(p) { try { localStorage.setItem(DEMO_PLAN_KEY, p); } catch (e) {} }
+  function planName(p) { return { free: 'Free', pro: 'Pro', proplus: 'Plus' }[p] || p; }
+
+  /* ---------- аккаунт в шапке ---------- */
+  function syncAccountLink() {
+    var slot = $('nav-right');
+    if (!slot) return;
+    var me = N && N.state && N.state.me;
+    if (me && me.user) {
+      var label = (me.user.name || me.user.email || 'Аккаунт').replace(/[<>&"]/g, '');
+      slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="' + label + '"><span>' + ((label.trim()[0] || 'U').toUpperCase()) + '</span></a>';
+    } else if (N) {
+      slot.innerHTML = '<button class="btn btn-ghost" type="button" id="user-avatar">Войти</button>';
+      var b = $('user-avatar');
+      if (b) b.addEventListener('click', N.openLoginModal);
+    }
+    /* в демо-режиме разметку не трогаем: аватар уже есть на странице */
+  }
+
+  /* ---------- метка текущего тарифа ---------- */
+  function markCurrentPlan() {
+    if (!plansGrid) return;
+    plansGrid.querySelectorAll('.plan-current-tag').forEach(function (t) { t.remove(); });
+    var key = (N && N.state && N.state.me && N.state.me.plan) ? N.state.me.plan : demoPlan();
+    var card = plansGrid.querySelector('[data-plan-card="' + key + '"]');
+    var head = card && card.querySelector('.plan-head');
+    if (!head) return;
+    var tag = document.createElement('div');
+    tag.className = 'plan-current-tag';
+    tag.textContent = 'Ваш текущий тариф';
+    head.insertAdjacentElement('afterend', tag);
+    plansGrid.querySelectorAll('button[data-plan]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.plan === key ? 'true' : 'false');
     });
   }
 
-  function ready(fn) {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
-    else fn();
+  async function refreshAccount() {
+    if (N) { try { await N.loadMe(); } catch (e) { console.warn('Не удалось загрузить аккаунт:', e); } }
+    syncAccountLink();
+    markCurrentPlan();
   }
 
-  ready(async function () {
-    var status = document.createElement('p');
-    status.className = 'status small muted';
-    status.id = 'nexus-action-status';
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-
-    var heroActions = document.querySelector('.hero-actions');
-    if (heroActions) heroActions.insertAdjacentElement('afterend', status);
-
-    var plans = document.getElementById('plans-grid');
-    if (plans) {
-      var planStatus = document.createElement('p');
-      planStatus.className = 'status small muted';
-      planStatus.id = 'nexus-plan-status';
-      planStatus.setAttribute('role', 'status');
-      planStatus.setAttribute('aria-live', 'polite');
-      plans.insertAdjacentElement('afterend', planStatus);
-    }
-
+  /* ---------- запуск браузера ---------- */
+  async function startBrowser(button) {
+    if (button && (button.disabled || button.classList.contains('loading'))) return;
+    setBusy(button, true);
+    say(actionNotice, 'Создаю изолированную сессию Chromium… Первый запуск может занять немного времени.');
     try {
-      if (!window.NEXUS) await loadScript('/js/common.js');
-    } catch (error) {
-      status.textContent = error.message;
-      console.error(error);
+      if (!N) throw new Error('demo');
+      var session = await N.api('/api/session', { method: 'POST', body: '{}' });
+      var dest = session && (session.url || session.shellUrl);
+      if (!dest) throw new Error('Сервер не вернул адрес браузерной сессии.');
+      say(actionNotice, 'Сессия готова. Перенаправляю…');
+      window.location.assign(dest);
+    } catch (err) {
+      if (demo) {
+        say(actionNotice, 'Бэкенд не подключён — открываю демо-вид браузера.');
+        setTimeout(function () { window.location.assign('/browser.html'); }, 700);
+        return;
+      }
+      say(actionNotice, 'Не удалось запустить браузер: ' + err.message, true);
+      setBusy(button, false);
+    }
+  }
+
+  /* ---------- покупка тарифа ---------- */
+  async function purchase(button, plan) {
+    setBusy(button, true);
+    say(planNotice, 'Проверяю доступность тарифа ' + planName(plan) + '…');
+    if (demo) {
+      setDemoPlan(plan);
+      markCurrentPlan();
+      say(planNotice, 'Демо-тариф ' + planName(plan) + ' активирован: деньги не списывались, оплата появится позже. Выбор сохранён на этом устройстве.');
+      setBusy(button, false);
       return;
     }
-
-    var N = window.NEXUS;
-    var $ = function (id) { return document.getElementById(id); };
-
-    function say(message, isError, target) {
-      var el = target || status;
-      if (!el) return;
-      el.textContent = message || '';
-      el.style.color = isError ? '#fbbf24' : '';
+    var me = null;
+    try { me = await N.loadMe(); } catch (e) {}
+    if (!me || !me.user) {
+      setBusy(button, false);
+      say(planNotice, '');
+      N.openLoginModal();
+      return;
     }
-
-    function syncAccountLink() {
-      var slot = $('nav-right');
-      if (!slot) return;
-      var me = N.state && N.state.me;
-      if (me && me.user) {
-        var label = (me.user.name || me.user.email || 'Аккаунт').replace(/[<>&"]/g, '');
-        slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="' +
-          label + '"><span>' + (label.trim()[0] || 'U').toUpperCase() + '</span></a>';
-      } else {
-        slot.innerHTML = '<button class="btn btn-ghost" type="button" id="user-avatar">Войти</button>';
-        $('user-avatar').addEventListener('click', N.openLoginModal);
-      }
-    }
-
-    async function refreshAccount() {
-      try { await N.loadMe(); } catch (error) { console.warn('Не удалось загрузить аккаунт:', error); }
-      syncAccountLink();
+    try {
+      var result = await N.api('/api/billing/purchase', { method: 'POST', body: JSON.stringify({ plan: plan }) });
+      await N.loadMe();
       markCurrentPlan();
+      say(planNotice, (result && result.demo) ? 'Демо-тариф активирован. Деньги не списывались.' : 'Тариф ' + planName(plan) + ' обновлён.');
+    } catch (err) {
+      say(planNotice, err.message || 'Платный тариф пока недоступен: платёжная система не подключена.', true);
+    } finally {
+      setBusy(button, false);
     }
+  }
 
-    async function startBrowser(button) {
-      if (button && button.disabled) return;
-      var oldText = button ? button.innerHTML : '';
-      if (button) button.disabled = true;
-      say('Создаю изолированную сессию Chromium… Первый запуск может занять немного времени.');
-      try {
-        var session = await N.api('/api/session', { method: 'POST', body: '{}' });
-        var destination = session && (session.url || session.shellUrl);
-        if (!destination) throw new Error('Сервер не вернул адрес браузерной сессии.');
-        say('Сессия готова. Перенаправляю…');
-        window.location.assign(destination);
-      } catch (error) {
-        say('Не удалось запустить браузер: ' + error.message, true);
-        if (button) {
-          button.disabled = false;
-          button.innerHTML = oldText;
-        }
-      }
-    }
-
-    function markCurrentPlan() {
-      if (!plans) return;
-      plans.querySelectorAll('.plan-current-tag').forEach(function (tag) { tag.remove(); });
-      var me = N.state && N.state.me;
-      var key = me && me.plan ? me.plan : 'free';
-      var card = plans.querySelector('[data-plan-card="' + key + '"]');
-      var head = card && card.querySelector('.plan-head');
-      if (!head) return;
-      var tag = document.createElement('div');
-      tag.className = 'plan-current-tag';
-      tag.textContent = 'Ваш текущий тариф';
-      head.insertAdjacentElement('afterend', tag);
-    }
-
-    document.querySelectorAll('#btn-start-browser, #btn-cta-start').forEach(function (button) {
-      button.addEventListener('click', function () { startBrowser(button); });
-    });
-
-    if (plans) {
-      plans.addEventListener('click', async function (event) {
-        var button = event.target.closest('button[data-plan]');
-        if (!button) return;
-        var plan = button.dataset.plan;
-        if (plan === 'free') {
-          startBrowser(button);
-          return;
-        }
-
-        var me = N.state && N.state.me;
-        if (!me) {
-          try { me = await N.loadMe(); } catch (_) {}
-        }
-        if (!me || !me.user) {
-          N.openLoginModal();
-          return;
-        }
-
-        var original = button.innerHTML;
-        button.disabled = true;
-        button.textContent = 'Проверяем…';
-        say('Проверяю доступность тарифа…', false, $('nexus-plan-status'));
-        try {
-          var result = await N.api('/api/billing/purchase', {
-            method: 'POST',
-            body: JSON.stringify({ plan: plan })
-          });
-          await N.loadMe();
-          markCurrentPlan();
-          say(result && result.demo
-            ? 'Демо-тариф активирован. Деньги не списывались.'
-            : 'Тариф обновлён.', false, $('nexus-plan-status'));
-        } catch (error) {
-          say(error.message || 'Платный тариф пока недоступен.', true, $('nexus-plan-status'));
-        } finally {
-          button.disabled = false;
-          button.innerHTML = original;
-        }
-      });
-    }
-
-    // Search action in the browser mockup launches the real remote browser.
-    var mockSearch = document.querySelector('.mockup-search .search-go');
-    if (mockSearch) mockSearch.addEventListener('click', function () { startBrowser(mockSearch); });
-
-    // Keep the avatar/account control in sync after OAuth and on initial load.
-    await refreshAccount();
-    window.addEventListener('focus', refreshAccount);
+  /* ---------- привязки ---------- */
+  document.querySelectorAll('#btn-start-browser, #btn-cta-start').forEach(function (b) {
+    b.addEventListener('click', function () { startBrowser(b); });
   });
+
+  if (plansGrid) {
+    plansGrid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-plan]');
+      if (!b) return;
+      var plan = b.dataset.plan;
+      if (plan === 'free') { startBrowser(b); return; }
+      purchase(b, plan);
+    });
+  }
+
+  /* поиск в мокапе тоже запускает реальную (или демо) сессию */
+  var mockSearch = document.querySelector('.mockup-search .search-go');
+  if (mockSearch) mockSearch.addEventListener('click', function () { startBrowser(mockSearch); });
+
+  window.addEventListener('focus', refreshAccount);
+  window.addEventListener('storage', function (e) { if (e.key === DEMO_PLAN_KEY) markCurrentPlan(); });
+
+  await refreshAccount();
+});
 })();
