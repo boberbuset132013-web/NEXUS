@@ -3,7 +3,7 @@
      POST   /api/session            → { sessionId(32hex), plan, durationMin, shellUrl, vncUrl }
      GET    /api/session/:id        → { sessionId, plan, createdAt, expiresInSec }
      DELETE /api/session/:id        → { ok:true }
-     поток: /s/:id/vnc.html  +  WS /s/:id/websockify
+     поток: GET /api/session/:id/screenshot, управление: POST /api/session/:id/input
      доступ: HttpOnly-cookie nexus_tok_<id> (Path=/s/<id>) + cookie владельца.
    Страница самодостаточна: без sid предлагает запустить сессию, а не тупик. */
 (function () {
@@ -170,13 +170,6 @@ function keepalive() {
   if (stopped || !sid || document.hidden) return;
   if (Date.now() - lastActivity > ACTIVE_WINDOW) return;
   fetch('/api/session/' + encodeURIComponent(sid) + '/heartbeat', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active: true }) }).catch(function () {});
-}
-function probeStream() {
-  return fetch('/s/' + sid + '/vnc.html', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
-    .then(function (r) {
-      if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-      return true;
-    });
 }
 
 /* ---------------- запуск новой сессии ---------------- */
