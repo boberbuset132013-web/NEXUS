@@ -282,6 +282,7 @@ function pollScreenshot() {
     });
   }).then(function (data) {
     if (!data || stopped) return;
+    if (addressInput && data.url && document.activeElement !== addressInput) addressInput.value = data.url;
     return drawScreenshot(data).then(function () {
       if (!loaded) {
         loaded = true; connecting = false; attempts = 0;
