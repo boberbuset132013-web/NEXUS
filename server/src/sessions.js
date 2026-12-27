@@ -16,7 +16,7 @@ function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex');
 
 function chain() {
   const hosted = [steel, browserbase].filter((p) => p.available());
-  const mine = [local];
+  const mine = [{ ...local, key: 'local', mode: 'screenshot', available: () => true }];
   if (ORDER === 'local') return [...mine, ...hosted];
   if (ORDER === 'hosted') return [...hosted, ...mine];
   return [...hosted, ...mine];
