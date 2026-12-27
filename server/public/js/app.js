@@ -1,11 +1,19 @@
-/* NEXUS — проводка лендинга: запуск сессии, тарифы, аккаунт, демо-режим.
-   Все кнопки имеют видимую обратную связь: спиннер (.btn.loading),
-   плашки-статусы (.notice / .notice-warn), перестановка метки текущего
-   тарифа. Без бэкенда сайт честно уходит в демо-режим вместо мёртвых кнопок. */
+/* NEXUS — проводка лендинга.
+   Работает в двух режимах: LIVE (есть бэкенд) и DEMO (статика без сервера).
+   Режим определяется один раз при старте, кнопки не падают ни в одном из них.
+   Free → демо-браузер с рекламой, Pro/Plus → реальная сессия (или демо-fallback). */
 (function () {
 'use strict';
 if (window.__NEXUS_APP__) return;
 window.__NEXUS_APP__ = true;
+
+var LS_PLAN = 'nexus-demo-plan';
+var LS_PURCHASES = 'nexus-purchases';
+var LS_ME = 'nx_me';
+var LS_TOKEN = 'nx_token';
+
+var PLAN_NAMES = { free: 'Free', pro: 'Pro', proplus: 'Plus' };
+var PLAN_PRICES = { free: 0, pro: 200, proplus: 399 };
 
 function ready(fn) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
@@ -14,19 +22,22 @@ function ready(fn) {
 function loadScript(src) {
   return new Promise(function (resolve, reject) {
     var s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
+    s.src = src; s.onload = resolve;
     s.onerror = function () { reject(new Error('Не удалось загрузить ' + src)); };
     document.head.appendChild(s);
   });
 }
+function lsGet(k, fb) { try { var v = localStorage.getItem(k); return v === null ? fb : JSON.parse(v); } catch (e) { return fb; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+function rid(p) { return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
 ready(async function () {
   var $ = function (id) { return document.getElementById(id); };
   var heroActions = document.querySelector('.hero-actions');
-  var plansGrid = document.getElementById('plans-grid');
+  var plansGrid = $('plans-grid');
 
-  /* ---------- плашки статуса (role=status, скрыты пока пустые) ---------- */
+  /* ---------- плашки статуса (дизайн-система: .notice) ---------- */
   function makeNotice(id) {
     var el = document.createElement('div');
     el.className = 'notice hidden';
@@ -47,7 +58,7 @@ ready(async function () {
     el.classList.remove('hidden');
   }
 
-  /* ---------- занятость кнопки: спиннер + блокировка ---------- */
+  /* ---------- занятость кнопки: спиннер, разметка не ломается ---------- */
   function setBusy(btn, on) {
     if (!btn) return;
     btn.classList.toggle('loading', !!on);
@@ -55,54 +66,89 @@ ready(async function () {
     btn.setAttribute('aria-busy', on ? 'true' : 'false');
   }
 
-  /* ---------- бэкенд или демо ---------- */
-  var N = null, demo = false;
+  /* ---------- определяем режим один раз ---------- */
+  var N = null, LIVE = false;
   try {
     if (!window.NEXUS) await loadScript('/js/common.js');
     N = window.NEXUS || null;
   } catch (e) { N = null; }
-  demo = !N;
 
-  var DEMO_PLAN_KEY = 'nexus-demo-plan';
-  function demoPlan() { try { return localStorage.getItem(DEMO_PLAN_KEY) || 'free'; } catch (e) { return 'free'; } }
-  function setDemoPlan(p) { try { localStorage.setItem(DEMO_PLAN_KEY, p); } catch (e) {} }
-  function planName(p) { return { free: 'Free', pro: 'Pro', proplus: 'Plus' }[p] || p; }
+  if (N) {
+    try {
+      var probe = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
+      LIVE = probe.ok;
+    } catch (e) { LIVE = false; }
+  }
 
-  /* ---------- аккаунт в шапке ---------- */
-  function syncAccountLink() {
-    var slot = $('nav-right');
-    if (!slot) return;
+  /* ---------- текущий тариф ---------- */
+  function currentPlan() {
     var me = N && N.state && N.state.me;
-    if (me && me.user) {
-      var label = (me.user.name || me.user.email || 'Аккаунт').replace(/[<>&"]/g, '');
-      slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="' + label + '"><span>' + ((label.trim()[0] || 'U').toUpperCase()) + '</span></a>';
-    } else if (N) {
-      slot.innerHTML = '<button class="btn btn-ghost" type="button" id="user-avatar">Войти</button>';
-      var b = $('user-avatar');
-      if (b) b.addEventListener('click', N.openLoginModal);
-    }
-    /* в демо-режиме разметку не трогаем: аватар уже есть на странице */
+    if (LIVE && me && me.plan) return me.plan;
+    return lsGet(LS_PLAN, 'free');
+  }
+  function currentUser() {
+    var me = N && N.state && N.state.me;
+    return (me && me.user) || null;
   }
 
   /* ---------- метка текущего тарифа ---------- */
   function markCurrentPlan() {
     if (!plansGrid) return;
     plansGrid.querySelectorAll('.plan-current-tag').forEach(function (t) { t.remove(); });
-    var key = (N && N.state && N.state.me && N.state.me.plan) ? N.state.me.plan : demoPlan();
+    var key = currentPlan();
     var card = plansGrid.querySelector('[data-plan-card="' + key + '"]');
     var head = card && card.querySelector('.plan-head');
-    if (!head) return;
-    var tag = document.createElement('div');
-    tag.className = 'plan-current-tag';
-    tag.textContent = 'Ваш текущий тариф';
-    head.insertAdjacentElement('afterend', tag);
+    if (head) {
+      var tag = document.createElement('div');
+      tag.className = 'plan-current-tag';
+      tag.textContent = 'Ваш текущий тариф';
+      head.insertAdjacentElement('afterend', tag);
+    }
     plansGrid.querySelectorAll('button[data-plan]').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.dataset.plan === key ? 'true' : 'false');
+      var isCurrent = b.dataset.plan === key;
+      b.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+      var label = b.querySelector('.btn-in');
+      if (!label) return;
+      if (isCurrent) label.textContent = 'Текущий тариф';
+      else if (b.dataset.plan === 'free') label.textContent = 'Начать бесплатно';
+      else label.textContent = 'Выбрать ' + PLAN_NAMES[b.dataset.plan];
     });
   }
 
+  /* ---------- шапка: аватар / войти ---------- */
+  function syncAccountLink() {
+    var slot = $('nav-right');
+    if (!slot) return;
+    var user = currentUser();
+    if (user) {
+      var label = String(user.name || user.email || 'Аккаунт').replace(/[<>&"]/g, '');
+      var initial = (label.trim()[0] || 'U').toUpperCase();
+      slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="' + label + '">' +
+        (user.picture ? '<img src="' + user.picture + '" alt="">' : '<span>' + initial + '</span>') + '</a>';
+      return;
+    }
+    if (LIVE && N && N.openLoginModal) {
+      slot.innerHTML = '<button class="btn btn-ghost" type="button" id="user-avatar"><span class="btn-in">Войти</span></button>';
+      var b = $('user-avatar');
+      if (b) b.addEventListener('click', N.openLoginModal);
+      return;
+    }
+    // DEMO: аватар-гость ведёт в кабинет
+    if (!$('user-avatar')) {
+      slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="Гость"><span>N</span></a>';
+    } else {
+      var av = $('user-avatar');
+      if (av.tagName !== 'A') {
+        av.style.cursor = 'pointer';
+        av.addEventListener('click', function () { location.assign('/account.html'); });
+      }
+    }
+  }
+
   async function refreshAccount() {
-    if (N) { try { await N.loadMe(); } catch (e) { console.warn('Не удалось загрузить аккаунт:', e); } }
+    if (LIVE && N && N.loadMe) {
+      try { await N.loadMe(true); } catch (e) { /* остаёмся гостем */ }
+    }
     syncAccountLink();
     markCurrentPlan();
   }
@@ -110,60 +156,98 @@ ready(async function () {
   /* ---------- запуск браузера ---------- */
   async function startBrowser(button) {
     if (button && (button.disabled || button.classList.contains('loading'))) return;
+    var plan = currentPlan();
+
+    // Free всегда идёт в демо-вид с рекламой — это основа монетизации
+    if (plan === 'free') {
+      setBusy(button, true);
+      say(actionNotice, 'Открываю браузер в бесплатном режиме…');
+      setTimeout(function () { location.assign('/browser.html?mode=free'); }, 420);
+      return;
+    }
+
+    // Pro/Plus: пробуем реальную сессию
+    if (!LIVE) {
+      setBusy(button, true);
+      say(actionNotice, 'Сервер сессий ещё не развёрнут — открываю демо-вид браузера.', true);
+      setTimeout(function () { location.assign('/browser.html?mode=demo&plan=' + plan); }, 700);
+      return;
+    }
+
     setBusy(button, true);
-    say(actionNotice, 'Создаю изолированную сессию Chromium… Первый запуск может занять немного времени.');
+    say(actionNotice, 'Создаю изолированную сессию Chromium… Первый запуск может занять до двух минут.');
     try {
-      if (!N) throw new Error('demo');
       var session = await N.api('/api/session', { method: 'POST', body: '{}' });
       var dest = session && (session.url || session.shellUrl);
-      if (!dest) throw new Error('Сервер не вернул адрес браузерной сессии.');
+      if (!dest) throw new Error('Сервер не вернул адрес сессии.');
       say(actionNotice, 'Сессия готова. Перенаправляю…');
-      window.location.assign(dest);
+      location.assign(dest);
     } catch (err) {
-      if (demo) {
-        say(actionNotice, 'Бэкенд не подключён — открываю демо-вид браузера.');
-        setTimeout(function () { window.location.assign('/browser.html'); }, 700);
-        return;
+      var msg = err && err.message ? err.message : 'неизвестная ошибка';
+      if (/429|лимит/i.test(msg)) {
+        say(actionNotice, msg + ' Завершите активную сессию в кабинете или повысьте тариф.', true);
+      } else {
+        say(actionNotice, 'Не удалось запустить сессию: ' + msg + '. Открываю демо-вид.', true);
+        setTimeout(function () { location.assign('/browser.html?mode=demo&plan=' + plan); }, 1200);
       }
-      say(actionNotice, 'Не удалось запустить браузер: ' + err.message, true);
       setBusy(button, false);
     }
   }
 
   /* ---------- покупка тарифа ---------- */
   async function purchase(button, plan) {
+    if (button && (button.disabled || button.classList.contains('loading'))) return;
+    if (plan === currentPlan()) {
+      say(planNotice, 'Тариф ' + PLAN_NAMES[plan] + ' уже активен.');
+      return;
+    }
     setBusy(button, true);
-    say(planNotice, 'Проверяю доступность тарифа ' + planName(plan) + '…');
-    if (demo) {
-      setDemoPlan(plan);
+    say(planNotice, 'Проверяю доступность тарифа ' + PLAN_NAMES[plan] + '…');
+
+    if (!LIVE) {
+      lsSet(LS_PLAN, plan);
+      var list = lsGet(LS_PURCHASES, []);
+      list.unshift({
+        id: rid('pay'), plan: plan, sum: PLAN_PRICES[plan],
+        status: 'demo', provider: 'NEXUS Demo', date: Date.now()
+      });
+      lsSet(LS_PURCHASES, list);
+      if (N && N.demoSetPlan) N.demoSetPlan(plan);
       markCurrentPlan();
-      say(planNotice, 'Демо-тариф ' + planName(plan) + ' активирован: деньги не списывались, оплата появится позже. Выбор сохранён на этом устройстве.');
+      say(planNotice, 'Демо-тариф ' + PLAN_NAMES[plan] + ' активирован: деньги не списывались, платёжная система ещё не подключена. Выбор сохранён на этом устройстве.');
       setBusy(button, false);
       return;
     }
-    var me = null;
-    try { me = await N.loadMe(); } catch (e) {}
-    if (!me || !me.user) {
+
+    var user = currentUser();
+    if (!user) {
+      try { await N.loadMe(true); user = currentUser(); } catch (e) {}
+    }
+    if (!user) {
       setBusy(button, false);
-      say(planNotice, '');
+      say(planNotice, 'Войдите, чтобы привязать тариф к аккаунту.');
       N.openLoginModal();
       return;
     }
+
     try {
       var result = await N.api('/api/billing/purchase', { method: 'POST', body: JSON.stringify({ plan: plan }) });
-      await N.loadMe();
+      await N.loadMe(true);
       markCurrentPlan();
-      say(planNotice, (result && result.demo) ? 'Демо-тариф активирован. Деньги не списывались.' : 'Тариф ' + planName(plan) + ' обновлён.');
+      say(planNotice, result && result.demo
+        ? 'Демо-тариф ' + PLAN_NAMES[plan] + ' активирован. Деньги не списывались.'
+        : 'Тариф ' + PLAN_NAMES[plan] + ' активен.');
     } catch (err) {
-      say(planNotice, err.message || 'Платный тариф пока недоступен: платёжная система не подключена.', true);
+      say(planNotice, (err && err.message) || 'Платный тариф пока недоступен: платёжная система не подключена.', true);
     } finally {
       setBusy(button, false);
     }
   }
 
   /* ---------- привязки ---------- */
-  document.querySelectorAll('#btn-start-browser, #btn-cta-start').forEach(function (b) {
-    b.addEventListener('click', function () { startBrowser(b); });
+  ['btn-start-browser', 'btn-cta-start'].forEach(function (id) {
+    var b = $(id);
+    if (b) b.addEventListener('click', function () { startBrowser(b); });
   });
 
   if (plansGrid) {
@@ -176,13 +260,30 @@ ready(async function () {
     });
   }
 
-  /* поиск в мокапе тоже запускает реальную (или демо) сессию */
+  // поиск в мокапе запускает тот же сценарий
   var mockSearch = document.querySelector('.mockup-search .search-go');
   if (mockSearch) mockSearch.addEventListener('click', function () { startBrowser(mockSearch); });
 
+  /* ---------- синхронизация между вкладками и после OAuth ---------- */
   window.addEventListener('focus', refreshAccount);
-  window.addEventListener('storage', function (e) { if (e.key === DEMO_PLAN_KEY) markCurrentPlan(); });
+  window.addEventListener('storage', function (e) {
+    if (e.key === LS_PLAN || e.key === LS_ME || e.key === LS_TOKEN) refreshAccount();
+  });
+  if (N && N.on) N.on(function () { refreshAccount(); });
 
+  /* ---------- старт ---------- */
   await refreshAccount();
+
+  if (!LIVE) {
+    // один раз за сессию объясняем режим, без навязчивости
+    try {
+      if (!sessionStorage.getItem('nexus-mode-hint')) {
+        sessionStorage.setItem('nexus-mode-hint', '1');
+        setTimeout(function () {
+          say(actionNotice, 'Сайт работает в демо-режиме: интерфейс полностью живой, сервер сессий пока не развёрнут.');
+        }, 1400);
+      }
+    } catch (e) {}
+  }
 });
 })();
