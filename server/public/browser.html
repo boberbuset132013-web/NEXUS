@@ -3,9 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
 <title>Сессия браузера — NEXUS</title>
-<link rel="icon" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Crect width="64" height="64" rx="14" fill="%230b0e14"/%3E%3Ctext x="32" y="45" font-family="Arial" font-size="36" font-weight="bold" fill="%234f7cff" text-anchor="middle"%3EN%3C/text%3E%3C/svg%3E'>
+<link rel="icon" href='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"%3E%3Cdefs%3E%3ClinearGradient id="g" x1="0" y1="0" x2="1" y2="1"%3E%3Cstop offset="0" stop-color="%234f7cff"/%3E%3Cstop offset="1" stop-color="%238b5cf6"/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width="64" height="64" rx="14" fill="url(%23g)"/%3E%3Cpath d="M20 44V20h6l12 16V20h6v24h-6L26 28v16z" fill="%23fff"/%3E%3C/svg%3E'>
 <link rel="stylesheet" href="/css/style.css">
+<style>
+.shell{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:420px;background:var(--bg,#0b0e14)}
+.shell-bar{display:flex;align-items:center;gap:12px;padding:9px 14px;background:rgba(11,14,20,.95);border-bottom:1px solid var(--border,rgba(255,255,255,.08));flex-wrap:wrap;flex-shrink:0}
+.shell-info{display:flex;align-items:center;gap:10px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--muted,#98a1b6);flex-wrap:wrap}
+.shell-info b{color:#a5b8ff;font-weight:600;font-variant-numeric:tabular-nums}
+.shell-spacer{flex:1;min-width:4px}
+.shell-vnc{flex:1;position:relative;min-height:0;background:#000;overflow:hidden}
+.shell-vnc iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.vnc-overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:var(--bg,#0b0e14);transition:opacity .45s;padding:20px}
+.vnc-overlay.off{opacity:0;pointer-events:none}
+.vnc-box{max-width:460px;text-align:center}
+.vnc-spin{width:40px;height:40px;margin:0 auto 18px;border:3px solid rgba(79,124,255,.2);border-top-color:#4f7cff;border-radius:50%;animation:nxspin 1s linear infinite}
+@keyframes nxspin{to{transform:rotate(360deg)}}
+.vnc-box h2{font-family:Unbounded,Inter,sans-serif;font-size:19px;margin-bottom:10px;color:var(--text,#e8ecf5)}
+.vnc-box p{color:var(--muted,#98a1b6);font-size:13.5px;line-height:1.6}
+.vnc-err{margin-top:14px;padding:11px 14px;border-radius:11px;border:1px solid rgba(248,113,113,.3);background:rgba(248,113,113,.08);color:#f87171;font-family:ui-monospace,monospace;font-size:12px;text-align:left;white-space:pre-wrap;word-break:break-word}
+.vnc-acts{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+.shell-ad{flex-shrink:0;padding:8px 14px;border-top:1px solid var(--border,rgba(255,255,255,.08));background:rgba(0,0,0,.22);display:flex;align-items:center;gap:10px;font-size:12px;color:var(--faint,#6f7a92);min-height:44px}
+.shell-ad .ad-label{font-size:9.5px;text-transform:uppercase;letter-spacing:.12em;opacity:.7;border:1px solid rgba(255,255,255,.12);border-radius:5px;padding:2px 7px;flex-shrink:0}
+.shell-ad a{color:#a5b8ff;text-decoration:none;font-weight:600}
+.shell-ad a:hover{text-decoration:underline}
+.warn-ttl{color:#fbbf24!important}
+@media(max-width:640px){
+  .hide-mobile{display:none}
+  .shell-bar{gap:8px;padding:8px 10px}
+  .shell-info{font-size:11px;gap:7px;width:100%;order:3}
+  .shell-spacer{display:none}
+  .shell-bar .btn{padding:8px 12px;font-size:12.5px}
+}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -13,45 +44,37 @@
     <a class="brand" href="/">NEX<span>US</span></a>
     <div class="shell-info">
       <span class="pill pill-free" id="shell-plan">Free</span>
-      <span id="shell-timer"></span>
-      <span class="muted" id="shell-status">Подключение…</span>
+      <span>Осталось: <b id="shell-timer">--:--</b></span>
+      <span id="shell-status">Подключение…</span>
+      <span class="hide-mobile">IP и профиль изолированы контейнером</span>
     </div>
     <div class="shell-spacer"></div>
-    <button class="btn" id="btn-fullscreen" title="Во весь экран"><span class="hide-mobile">Весь экран</span></button>
-    <button class="btn btn-danger" id="btn-end">Завершить сессию</button>
+    <button class="btn" id="btn-reconnect" type="button" title="Переподключить поток"><span class="hide-mobile">Переподключить</span><span class="show-mobile-only" hidden>⟳</span></button>
+    <button class="btn" id="btn-fullscreen" type="button" title="Во весь экран"><span class="hide-mobile">Весь экран</span>⛶</button>
+    <button class="btn btn-danger" id="btn-end" type="button">Завершить</button>
   </div>
 
-  <div class="shell-ad" id="shell-ad" data-ad></div>
-  <div class="nexus-browser-tools">
-    <button class="btn" id="nav-back" type="button" title="Назад">←</button>
-    <button class="btn" id="nav-forward" type="button" title="Вперёд">→</button>
-    <button class="btn" id="nav-reload" type="button" title="Обновить">↻</button>
-    <form id="address-form">
-      <input id="address" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="Введите адрес сайта, например example.com">
-      <button class="btn btn-primary" type="submit">Перейти</button>
-    </form>
-  </div>
-  <div class="nexus-browser-tools nexus-text-tools">
-    <form id="text-form">
-      <input id="text-entry" type="text" autocomplete="off" placeholder="Ввод текста в страницу (удобно на телефоне)">
-      <button class="btn" type="submit">Ввести</button>
-    </form>
-  </div>
   <div class="shell-vnc" id="vnc-wrap">
-    <div id="vnc-placeholder">Запускаю удалённый Chromium…</div>
-    <canvas id="browser-screen" width="1280" height="800" tabindex="0" aria-label="Удалённый браузер"></canvas>
+    <iframe id="vnc-frame" title="Удалённый Chromium" allow="clipboard-read; clipboard-write; fullscreen; autoplay" src="about:blank"></iframe>
+    <div class="vnc-overlay" id="vnc-overlay">
+      <div class="vnc-box">
+        <div class="vnc-spin" id="vnc-spin"></div>
+        <h2 id="ov-title">Подключаю поток…</h2>
+        <p id="ov-text">Загружаю клиент KasmVNC. Обычно это занимает 5–15 секунд.</p>
+        <div class="vnc-err hidden" id="ov-err"></div>
+        <div class="vnc-acts">
+          <button class="btn hidden" id="ov-retry" type="button">Попробовать снова</button>
+          <a class="btn btn-ghost" href="/">На главную</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="shell-ad" id="shell-ad" data-ad>
+    <span class="ad-label">Реклама</span>
+    <span id="ad-body">Место для рекламного блока · <a href="/#plans">Pro убирает рекламу</a></span>
   </div>
 </div>
-<style>
-.shell-vnc{position:relative;overflow:hidden;background:#111;min-height:320px;display:flex;align-items:center;justify-content:center}
-#browser-screen{display:none;width:100%;height:100%;max-height:calc(100vh - 170px);object-fit:contain;outline:none;touch-action:none;cursor:default}
-#vnc-placeholder{position:absolute;z-index:2;color:var(--muted);padding:24px;text-align:center}
-.nexus-browser-tools{display:flex;gap:8px;padding:8px 12px;background:var(--panel, #171a22)}
-.nexus-browser-tools form{display:flex;gap:8px;flex:1;min-width:0}
-.nexus-browser-tools input{flex:1;min-width:0;border-radius:8px;padding:8px 12px;border:1px solid var(--border,#343946);background:var(--bg,#0e1118);color:inherit}
-@media(max-width:640px){.hide-mobile{display:none}.nexus-browser-tools{gap:5px;padding:6px}.nexus-browser-tools .btn{padding:7px 9px}.shell-info{gap:5px;flex-wrap:wrap}#browser-screen{max-height:calc(100vh - 190px)}}
-</style>
-<script src="/js/common.js"></script>
 <script src="/js/browser.js"></script>
 </body>
 </html>
