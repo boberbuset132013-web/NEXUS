@@ -40,7 +40,7 @@ body{overflow:hidden}
 .shell-btns .btn:disabled{opacity:.4;cursor:not-allowed;transform:none;filter:grayscale(.4)}
 
 .shell-vnc{flex:1;position:relative;min-height:0;background:#05070c;overflow:hidden}
-.shell-vnc iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#05070c}
+.shell-vnc canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070c;outline:none;touch-action:none}
 
 /* ---- оверлей состояний ---- */
 .vnc-overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:24px;
@@ -121,7 +121,7 @@ body{overflow:hidden}
       <i class="sep"></i>
       <span class="kv"><i class="state-dot" id="state-dot"></i><span id="shell-status">готов к запуску</span></span>
       <i class="sep hide-m"></i>
-      <span class="kv hide-m">IP и профиль изолированы контейнером</span>
+      <span class="kv hide-m">Изолированная локальная браузерная сессия</span>
       <span class="sid-chip hidden" id="sid-chip">
         <code id="sid-short">—</code>
         <button class="mini-btn" id="btn-copy-sid" type="button" title="Скопировать ID сессии" aria-label="Скопировать ID сессии">
@@ -155,7 +155,7 @@ body{overflow:hidden}
   </div>
 
   <div class="shell-vnc" id="vnc-wrap">
-    <iframe id="vnc-frame" title="Удалённый Chromium" allow="clipboard-read; clipboard-write; fullscreen; autoplay" src="about:blank"></iframe>
+    <canvas id="vnc-frame" aria-label="Экран удалённого Chromium" tabindex="0"></canvas>
 
     <div class="vnc-overlay" id="vnc-overlay" role="status" aria-live="polite">
       <div class="vnc-card">
@@ -166,8 +166,8 @@ body{overflow:hidden}
         <h2 id="ov-title">Удалённый браузер</h2>
         <p id="ov-text">Запустите изолированный Chromium — он работает на сервере, а вы управляете им отсюда.</p>
         <div class="vnc-steps hidden" id="ov-steps">
-          <span id="step-1">1 · контейнер</span>
-          <span id="step-2">2 · поток</span>
+          <span id="step-1">1 · запуск</span>
+          <span id="step-2">2 · экран</span>
           <span id="step-3">3 · готово</span>
         </div>
         <div class="vnc-err hidden" id="ov-err"></div>
