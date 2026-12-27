@@ -306,7 +306,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only" });
+      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_NODE_URL && env.BROWSER_NODE_TOKEN ? "browser-node" : "accounts-only" });
     }
 
     if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
@@ -351,12 +351,13 @@ export default {
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
       if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
+      if (!env.BROWSER_NODE_URL || !env.BROWSER_NODE_TOKEN) return json({ error: "Не настроен браузерный узел. Добавьте BROWSER_NODE_URL и секрет BROWSER_NODE_TOKEN в Cloudflare Worker." }, 503);
       const account = await getSignedInAccount(request, env);
       let guestId = cookieValue(request, GUEST_COOKIE);
       const needsGuestCookie = !account && !/^[a-f0-9]{32}$/.test(guestId || "");
       if (needsGuestCookie) guestId = randomHex(16);
       const ownerId = account ? account.id : "guest:" + guestId;
-      const response = await managerRequest(env, "/create", { userId: ownerId, publicOrigin: url.origin });
+      const response = await managerRequest(env, "/create-node", { userId: ownerId, publicOrigin: url.origin, ip: request.headers.get("cf-connecting-ip") || "unknown" });
       if (!needsGuestCookie) return response;
       const headers = new Headers(response.headers);
       headers.append("set-cookie", GUEST_COOKIE + "=" + guestId + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" + GUEST_TTL_SECONDS);
@@ -753,7 +754,7 @@ export class SessionManager extends DurableObject {
       });
       await this.ctx.storage.put(`rate:${ipKey}`, now);
 
-      const origin = String(body.publicOrigin || request.headers.get("x-nexus-public-origin") || "");
+      const origin = request.headers.get("x-nexus-public-origin");
       if (!origin) throw new Error("Не удалось определить публичный адрес Worker.");
       const browserUrl = `${origin}/s/${sessionId}/vnc.html?token=${token}&autoconnect=true&resize=scale&path=%2Fs%2F${sessionId}%2Fwebsockify`;
       return json({
