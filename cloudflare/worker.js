@@ -306,7 +306,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_NODE_URL && env.BROWSER_NODE_TOKEN ? "huggingface-node" : (env.BROWSER_SESSIONS ? "cloudflare-containers" : "accounts-only") });
+      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_NODE_URL && env.BROWSER_NODE_TOKEN ? "browser-node" : "accounts-only" });
     }
 
     if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
