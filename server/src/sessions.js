@@ -16,7 +16,7 @@ function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex');
 
 function chain() {
   const hosted = [steel, browserbase].filter((p) => p.available());
-  const mine = [local];
+  const mine = [{ ...local, key: 'local', mode: 'screenshot', available: () => true }];
   if (ORDER === 'local') return [...mine, ...hosted];
   if (ORDER === 'hosted') return [...hosted, ...mine];
   return [...hosted, ...mine];
@@ -132,7 +132,8 @@ router.get('/api/session/:id/screenshot', async (req, res) => {
   if (s.busy) return res.status(204).end();
   s.busy = true;
   try {
-    const buf = await s.handle.page.screenshot({ type: 'jpeg', quality: +(req.query.q || 50), optimizeForSpeed: true });
+    const quality = Math.max(20, Math.min(85, Number(req.query.q) || 50));
+    const buf = await s.handle.page.screenshot({ type: 'jpeg', quality, optimizeForSpeed: true });
     const vp = s.handle.page.viewport();
     res.json({ image: buf.toString('base64'), url: s.handle.page.url(), w: vp.width, h: vp.height });
   } catch (e) {
@@ -146,7 +147,7 @@ router.post('/api/session/:id/input', async (req, res) => {
   if (s.mode !== 'screenshot') return res.status(409).json({ error: 'live mode' });
   touch(s);
   try {
-    const url = await local.startStream(s.handle, () => {}).sendInput(req.body);
+    const url = await local.sendInput(s.handle, req.body);
     res.json({ ok: true, url });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

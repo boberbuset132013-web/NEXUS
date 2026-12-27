@@ -3,7 +3,7 @@
      POST   /api/session            → { sessionId(32hex), plan, durationMin, shellUrl, vncUrl }
      GET    /api/session/:id        → { sessionId, plan, createdAt, expiresInSec }
      DELETE /api/session/:id        → { ok:true }
-     поток: /s/:id/vnc.html  +  WS /s/:id/websockify
+     поток: GET /api/session/:id/screenshot, управление: POST /api/session/:id/input
      доступ: HttpOnly-cookie nexus_tok_<id> (Path=/s/<id>) + cookie владельца.
    Страница самодостаточна: без sid предлагает запустить сессию, а не тупик. */
 (function () {
@@ -14,6 +14,10 @@ window.__NEXUS_SHELL__ = true;
 /* ---------------- DOM ---------------- */
 var $ = function (id) { return document.getElementById(id); };
 var frame = $('vnc-frame'), wrap = $('vnc-wrap');
+var addressForm = $('address-form'), addressInput = $('address-input');
+var btnBack = $('btn-back'), btnForward = $('btn-forward'), btnReload = $('btn-page-reload');
+var screenCtx = frame && frame.getContext ? frame.getContext('2d') : null;
+var screenTimer = null, screenBusy = false;
 var overlay = $('vnc-overlay'), ovArt = $('ov-art'), ovIcon = $('ov-icon'), ovSpin = $('ov-spin');
 var ovTitle = $('ov-title'), ovText = $('ov-text'), ovErr = $('ov-err');
 var ovSteps = $('ov-steps'), step1 = $('step-1'), step2 = $('step-2'), step3 = $('step-3');
@@ -165,14 +169,7 @@ function api(method) {
 function keepalive() {
   if (stopped || !sid || document.hidden) return;
   if (Date.now() - lastActivity > ACTIVE_WINDOW) return;
-  fetch('/s/' + sid + '/vnc.html', { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).catch(function () {});
-}
-function probeStream() {
-  return fetch('/s/' + sid + '/vnc.html', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
-    .then(function (r) {
-      if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-      return true;
-    });
+  fetch('/api/session/' + encodeURIComponent(sid) + '/heartbeat', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active: true }) }).catch(function () {});
 }
 
 /* ---------------- запуск новой сессии ---------------- */
@@ -183,7 +180,7 @@ function launch() {
   renderOverlay({
     spin: true, steps: 1,
     title: 'Создаю сессию…',
-    text: 'Поднимаю изолированный контейнер с Chromium. Первый запуск может занять до двух минут.',
+    text: 'Запускаю локальный Chromium. Первый запуск может занять несколько секунд.',
     primaryLabel: 'Создаю…', primaryBusy: true, primaryDisabled: true,
     secondaryLabel: 'Отмена', secondaryHref: '/'
   });
@@ -222,15 +219,15 @@ function launch() {
     } else if (e.status === 503) {
       renderOverlay({
         icon: 'plug', tone: 'err', title: 'Сервер сессий недоступен',
-        text: 'Бэкенд не поднимает контейнеры. Проверьте, что сервер запущен и Docker доступен.',
+        text: 'Бэкенд не смог запустить локальный Chromium. Проверьте сообщение сервера и путь к Chrome.',
         error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
         secondaryLabel: 'На главную', secondaryHref: '/',
-        hint: 'Локально: docker compose up -d server'
+        hint: 'Локально: npm start из папки server'
       });
     } else if (!e.status) {
       renderOverlay({
         icon: 'plug', tone: 'err', title: 'Нет связи с сервером',
-        text: 'Похоже, сайт открыт как статика без бэкенда. Запустите Node-сервер с Docker и повторите.',
+        text: 'Похоже, сайт открыт без Node.js-бэкенда. Запустите сервер NEXUS и повторите.',
         error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
         secondaryLabel: 'На главную', secondaryHref: '/',
         hint: 'Проверка: откройте /api/health — должен вернуть {"ok":true}'
@@ -246,65 +243,134 @@ function launch() {
   });
 }
 
-/* ---------------- поток ---------------- */
-function vncSrc() {
-  return '/s/' + sid + '/vnc.html?autoconnect=true&resize=scale&reconnect=true&reconnect_delay=2000'
-    + '&path=' + encodeURIComponent('/s/' + sid + '/websockify');
+/* ---------------- локальный screenshot-поток ---------------- */
+function stopScreenPolling() {
+  clearTimeout(screenTimer); screenTimer = null; screenBusy = false;
+}
+function drawScreenshot(data) {
+  return new Promise(function (resolve, reject) {
+    var img = new Image();
+    img.onload = function () {
+      if (!frame || !screenCtx) return resolve();
+      if (frame.width !== img.naturalWidth || frame.height !== img.naturalHeight) {
+        frame.width = img.naturalWidth; frame.height = img.naturalHeight;
+      }
+      screenCtx.drawImage(img, 0, 0, frame.width, frame.height);
+      resolve();
+    };
+    img.onerror = reject;
+    img.src = 'data:image/jpeg;base64,' + data.image;
+  });
+}
+function pollScreenshot() {
+  if (stopped || !sid || screenBusy) return;
+  screenBusy = true;
+  fetch('/api/session/' + encodeURIComponent(sid) + '/screenshot?q=55', {
+    credentials: 'same-origin', cache: 'no-store'
+  }).then(function (r) {
+    if (r.status === 204) return null;
+    return r.json().catch(function () { return {}; }).then(function (data) {
+      if (!r.ok) { var e = new Error(data.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+      return data;
+    });
+  }).then(function (data) {
+    if (!data || stopped) return;
+    if (addressInput && data.url && document.activeElement !== addressInput) addressInput.value = data.url;
+    return drawScreenshot(data).then(function () {
+      if (!loaded) {
+        loaded = true; connecting = false; attempts = 0;
+        clearTimeout(loadWatchdog); clearTimeout(retryTimer);
+        hideOverlay(); setBarActive(true); setStatus('активна', 'live');
+        restartStatusPoll(POLL_IDLE); markActivity();
+      }
+    });
+  }).catch(function (e) {
+    if (stopped) return;
+    if (e.status === 403) failForbidden();
+    else if (e.status === 404) failGone();
+    else if (!loaded && ovText) ovText.textContent = 'Не удалось получить изображение: ' + e.message;
+  }).finally(function () {
+    screenBusy = false;
+    if (!stopped) screenTimer = setTimeout(pollScreenshot, loaded ? 180 : 500);
+  });
+}
+function postInput(action) {
+  if (!sid || stopped || !loaded) return Promise.resolve();
+  return fetch('/api/session/' + encodeURIComponent(sid) + '/input', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(action)
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (data) {
+      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      return data;
+    });
+  }).catch(function (e) { toast('Ввод не отправлен: ' + e.message); });
 }
 function connect() {
   if (stopped || !sid) return;
+  stopScreenPolling();
   connecting = true; loaded = false; attempts++;
-  setBarActive(false);
-  setStatus('подключение…', 'wait');
+  setBarActive(false); setStatus('подключение…', 'wait');
   renderOverlay({
-    spin: true, steps: 2, title: 'Подключаю поток…',
-    text: 'Загружаю клиент KasmVNC. Обычно это занимает 5–15 секунд.',
+    spin: true, steps: 2, title: 'Подключаю Chromium…',
+    text: 'Получаю изображение браузера и подключаю управление.',
     secondaryLabel: 'Завершить сессию', secondaryHref: '#end'
   });
-  try { frame.src = 'about:blank'; } catch (e) {}
-  setTimeout(function () { if (!stopped) frame.src = vncSrc(); }, 60);
-
+  pollScreenshot();
   clearTimeout(loadWatchdog);
   loadWatchdog = setTimeout(function () {
-    if (loaded || stopped) return;
-    if (ovText) ovText.textContent = 'Контейнер отвечает медленно. Проверяю доступность потока…';
-    probeStream().then(function () {
-      if (loaded || stopped) return;
-      if (ovText) ovText.textContent = 'Поток доступен, клиент ещё грузится. Если экран не появился — нажмите «Переподключить».';
-      setBarActive(true);
-      if (attempts < 3) retryTimer = setTimeout(function () { if (!loaded && !stopped) connect(); }, 6000);
-    }).catch(function (e) {
-      if (stopped) return;
-      if (e.status === 403) return failForbidden();
-      if (e.status === 404) return failGone();
-      if (ovText) ovText.textContent = 'Поток пока недоступен (' + e.message + '). Повторяю…';
-      if (attempts < 5) retryTimer = setTimeout(function () { if (!stopped) connect(); }, 5000);
-      else { setBarActive(true); renderOverlay({ icon: 'alert', tone: 'err', title: 'Поток не отвечает', text: 'Контейнер запущен, но клиент не загрузился. Переподключитесь или создайте новую сессию.', primaryLabel: 'Переподключить', onPrimary: function () { attempts = 0; connect(); }, secondaryLabel: 'Новая сессия', secondaryHref: '/browser.html' }); }
-    });
-  }, 18000);
-  restartStatusPoll(POLL_CONNECT);
+    if (!loaded && !stopped && attempts < 4) {
+      attempts = 0; connect();
+    }
+  }, 12000);
 }
-
-frame.addEventListener('load', function () {
-  if (stopped) return;
-  var src = frame.getAttribute('src') || '';
-  if (!src || src === 'about:blank') return;
-  loaded = true; connecting = false; attempts = 0;
-  clearTimeout(loadWatchdog); clearTimeout(retryTimer);
-  hideOverlay();
-  setBarActive(true);
-  setStatus('активна', 'live');
-  restartStatusPoll(POLL_IDLE);
-  markActivity();
-  setTimeout(function () { try { frame.focus(); } catch (e) {} }, 250);
-});
-
+if (addressForm && addressInput) {
+  addressForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = addressInput.value.trim();
+    if (value) postInput({ action: 'navigate', url: value });
+    try { frame.focus(); } catch (err) {}
+  });
+}
+if (btnBack) btnBack.addEventListener('click', function () { postInput({ action: 'back' }); });
+if (btnForward) btnForward.addEventListener('click', function () { postInput({ action: 'forward' }); });
+if (btnReload) btnReload.addEventListener('click', function () { postInput({ action: 'reload' }); });
+if (frame) {
+  frame.tabIndex = 0;
+  frame.addEventListener('pointerdown', function (e) {
+    if (!loaded) return;
+    frame.focus(); markActivity();
+    var rect = frame.getBoundingClientRect();
+    var scale = Math.min(rect.width / frame.width, rect.height / frame.height);
+    var shownW = frame.width * scale, shownH = frame.height * scale;
+    var offsetX = (rect.width - shownW) / 2, offsetY = (rect.height - shownH) / 2;
+    var x = (e.clientX - rect.left - offsetX) / scale;
+    var y = (e.clientY - rect.top - offsetY) / scale;
+    if (x < 0 || y < 0 || x > frame.width || y > frame.height) return;
+    postInput({ action: 'click', x: Math.round(x), y: Math.round(y), button: e.button === 2 ? 'right' : 'left' });
+  });
+  frame.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  frame.addEventListener('wheel', function (e) {
+    e.preventDefault(); postInput({ action: 'wheel', delta_x: e.deltaX, delta_y: e.deltaY });
+  }, { passive: false });
+  frame.addEventListener('keydown', function (e) {
+    if (!loaded) return;
+    e.preventDefault();
+    if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      postInput({ action: 'type', text: e.key });
+    } else {
+      postInput({ action: 'key', key: ({ ' ':'Space', 'ArrowUp':'ArrowUp', 'ArrowDown':'ArrowDown', 'ArrowLeft':'ArrowLeft', 'ArrowRight':'ArrowRight', 'Escape':'Escape', 'Backspace':'Backspace', 'Delete':'Delete', 'Tab':'Tab', 'Enter':'Enter' })[e.key] || e.key, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey });
+    }
+  });
+}
 /* ---------------- терминальные состояния ---------------- */
 function terminal(o) {
   stopped = true; connecting = false;
   stopTimers();
   setBarStopped();
-  try { frame.src = 'about:blank'; } catch (e) {}
+  stopScreenPolling();
+  try { if (screenCtx) screenCtx.clearRect(0, 0, frame.width, frame.height); } catch (e) {}
   renderOverlay(o);
 }
 function failForbidden() {
@@ -320,7 +386,7 @@ function failGone() {
   setStatus('завершена', 'bad');
   terminal({
     icon: 'clock', tone: 'err', title: 'Сессия завершена',
-    text: 'Сервер остановил контейнер: истёк лимит времени или бездействие.',
+    text: 'Сервер остановил браузерную сессию: истёк лимит времени или бездействие.',
     primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
     secondaryLabel: 'На главную', secondaryHref: '/'
   });
@@ -413,7 +479,7 @@ function endSession() {
     setStatus('завершена', '');
     terminal({
       icon: 'check', tone: 'ok', title: 'Сессия завершена',
-      text: 'Контейнер удалён, данные стёрты. Можно запустить новую — она будет чистой.',
+      text: 'Браузерная сессия завершена. Можно запустить новую — она будет чистой.',
       primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
       secondaryLabel: 'На главную', secondaryHref: '/'
     });
