@@ -14,6 +14,8 @@ window.__NEXUS_SHELL__ = true;
 /* ---------------- DOM ---------------- */
 var $ = function (id) { return document.getElementById(id); };
 var frame = $('vnc-frame'), wrap = $('vnc-wrap');
+var addressForm = $('address-form'), addressInput = $('address-input');
+var btnBack = $('btn-back'), btnForward = $('btn-forward'), btnReload = $('btn-page-reload');
 var screenCtx = frame && frame.getContext ? frame.getContext('2d') : null;
 var screenTimer = null, screenBusy = false;
 var overlay = $('vnc-overlay'), ovArt = $('ov-art'), ovIcon = $('ov-icon'), ovSpin = $('ov-spin');
@@ -329,14 +331,29 @@ function connect() {
     }
   }, 12000);
 }
+if (addressForm && addressInput) {
+  addressForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = addressInput.value.trim();
+    if (value) postInput({ action: 'navigate', url: value });
+    try { frame.focus(); } catch (err) {}
+  });
+}
+if (btnBack) btnBack.addEventListener('click', function () { postInput({ action: 'back' }); });
+if (btnForward) btnForward.addEventListener('click', function () { postInput({ action: 'forward' }); });
+if (btnReload) btnReload.addEventListener('click', function () { postInput({ action: 'reload' }); });
 if (frame) {
   frame.tabIndex = 0;
   frame.addEventListener('pointerdown', function (e) {
     if (!loaded) return;
     frame.focus(); markActivity();
     var rect = frame.getBoundingClientRect();
-    var x = (e.clientX - rect.left) * frame.width / rect.width;
-    var y = (e.clientY - rect.top) * frame.height / rect.height;
+    var scale = Math.min(rect.width / frame.width, rect.height / frame.height);
+    var shownW = frame.width * scale, shownH = frame.height * scale;
+    var offsetX = (rect.width - shownW) / 2, offsetY = (rect.height - shownH) / 2;
+    var x = (e.clientX - rect.left - offsetX) / scale;
+    var y = (e.clientY - rect.top - offsetY) / scale;
+    if (x < 0 || y < 0 || x > frame.width || y > frame.height) return;
     postInput({ action: 'click', x: Math.round(x), y: Math.round(y), button: e.button === 2 ? 'right' : 'left' });
   });
   frame.addEventListener('contextmenu', function (e) { e.preventDefault(); });
