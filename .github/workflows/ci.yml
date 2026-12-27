@@ -61,5 +61,8 @@ jobs:
       - name: Собрать сервер NEXUS
         run: docker build --tag nexus-server:ci ./server
 
+      - name: Собрать образ Hugging Face Spaces
+        run: docker build --tag nexus-spaces:ci .
+
       - name: Собрать браузер Chromium + KasmVNC
         run: docker build --tag nexus-browser:ci ./browser
