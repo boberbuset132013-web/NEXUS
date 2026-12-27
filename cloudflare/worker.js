@@ -306,7 +306,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_NODE_URL && env.BROWSER_NODE_TOKEN ? "browser-node" : "accounts-only" });
+      return json({ ok: true, service: "NEXUS", backend: env.BROWSER_SESSIONS ? "cloudflare-containers" : "browser-runtime-not-started" });
     }
 
     if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
@@ -351,13 +351,13 @@ export default {
     if (url.pathname === "/api/session" && request.method === "POST") {
       const origin = request.headers.get("origin");
       if (origin !== url.origin) return json({ error: "Недопустимый источник запроса." }, 403);
-      if (!env.BROWSER_NODE_URL || !env.BROWSER_NODE_TOKEN) return json({ error: "Не настроен браузерный узел. Добавьте BROWSER_NODE_URL и секрет BROWSER_NODE_TOKEN в Cloudflare Worker." }, 503);
+      if (!env.BROWSER_SESSIONS) return json({ error: "Браузерный движок не запущен. Для теста запусти NEXUS локально: npm install и npm start." }, 503);
       const account = await getSignedInAccount(request, env);
       let guestId = cookieValue(request, GUEST_COOKIE);
       const needsGuestCookie = !account && !/^[a-f0-9]{32}$/.test(guestId || "");
       if (needsGuestCookie) guestId = randomHex(16);
       const ownerId = account ? account.id : "guest:" + guestId;
-      const response = await managerRequest(env, "/create-node", { userId: ownerId, publicOrigin: url.origin, ip: request.headers.get("cf-connecting-ip") || "unknown" });
+      const response = await managerRequest(env, "/create", { userId: ownerId });
       if (!needsGuestCookie) return response;
       const headers = new Headers(response.headers);
       headers.append("set-cookie", GUEST_COOKIE + "=" + guestId + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" + GUEST_TTL_SECONDS);
