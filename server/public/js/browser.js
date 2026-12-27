@@ -1,11 +1,11 @@
-/* NEXUS — оболочка браузерной сессии (совместимо с server/src/sessions.js v0.3).
-   Контракт сервера:
-     • POST /api/session  → { sessionId(32 hex), plan, durationMin, shellUrl, vncUrl }
-     • GET  /api/session/:id → { sessionId, plan, createdAt, expiresInSec }
-     • DELETE /api/session/:id → { ok: true }
-     • поток: /s/:id/vnc.html + WebSocket /s/:id/websockify
-     • токен доступа — HttpOnly-cookie nexus_tok_<id> с Path=/s/<id>, в JS не попадает.
-   Владелец проверяется сервером по cookie аккаунта/гостя, клиент ничего не подделывает. */
+/* NEXUS — оболочка браузерной сессии (server/src/sessions.js v0.3).
+   Контракт:
+     POST   /api/session            → { sessionId(32hex), plan, durationMin, shellUrl, vncUrl }
+     GET    /api/session/:id        → { sessionId, plan, createdAt, expiresInSec }
+     DELETE /api/session/:id        → { ok:true }
+     поток: /s/:id/vnc.html  +  WS /s/:id/websockify
+     доступ: HttpOnly-cookie nexus_tok_<id> (Path=/s/<id>) + cookie владельца.
+   Страница самодостаточна: без sid предлагает запустить сессию, а не тупик. */
 (function () {
 'use strict';
 if (window.__NEXUS_SHELL__) return;
@@ -13,203 +13,275 @@ window.__NEXUS_SHELL__ = true;
 
 /* ---------------- DOM ---------------- */
 var $ = function (id) { return document.getElementById(id); };
-var frame     = $('vnc-frame');
-var wrap      = $('vnc-wrap');
-var overlay   = $('vnc-overlay');
-var spin      = $('vnc-spin');
-var ovTitle   = $('ov-title');
-var ovText    = $('ov-text');
-var ovErr     = $('ov-err');
-var ovRetry   = $('ov-retry');
-var elPlan    = $('shell-plan');
-var elTimer   = $('shell-timer');
-var elStatus  = $('shell-status');
-var adBox     = $('shell-ad');
-var adBody    = $('ad-body');
-var btnRe     = $('btn-reconnect');
-var btnFs     = $('btn-fullscreen');
-var btnEnd    = $('btn-end');
+var frame = $('vnc-frame'), wrap = $('vnc-wrap');
+var overlay = $('vnc-overlay'), ovArt = $('ov-art'), ovIcon = $('ov-icon'), ovSpin = $('ov-spin');
+var ovTitle = $('ov-title'), ovText = $('ov-text'), ovErr = $('ov-err');
+var ovSteps = $('ov-steps'), step1 = $('step-1'), step2 = $('step-2'), step3 = $('step-3');
+var ovPrimary = $('ov-primary'), ovPrimaryLabel = $('ov-primary-label'), ovSecondary = $('ov-secondary');
+var ovHint = $('ov-hint'), ovHintText = $('ov-hint-text');
+var elPlan = $('shell-plan'), elTimer = $('shell-timer'), elStatus = $('shell-status'), stateDot = $('state-dot');
+var sidChip = $('sid-chip'), sidShort = $('sid-short'), btnCopySid = $('btn-copy-sid');
+var adBox = $('shell-ad'), adBody = $('ad-body');
+var btnRe = $('btn-reconnect'), btnFs = $('btn-fullscreen'), fsLabel = $('fs-label');
+var btnEnd = $('btn-end'), endLabel = $('end-label');
+var toastEl = $('nx-toast');
+
+/* ---------------- иконки оверлея ---------------- */
+var ICONS = {
+  browser: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  check: '<path d="M21.8 10A10 10 0 1 1 17 3.34"/><path d="m9 11 3 3L22 4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  plug: '<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v5"/>'
+};
 
 /* ---------------- состояние ---------------- */
-var sid = (new URLSearchParams(location.search).get('sid') || '').toLowerCase();
-var stopped = false;
-var loaded = false;
-var connecting = false;
-var expiresAt = 0;
-var plan = 'free';
-var attempts = 0;
-var lastActivity = Date.now();
-var statusTimer = null;
-var countdownTimer = null;
-var keepaliveTimer = null;
-var loadWatchdog = null;
-var probeTimer = null;
+var rawSid = (new URLSearchParams(location.search).get('sid') || '').toLowerCase().trim();
+var sid = /^[a-f0-9]{32}$/.test(rawSid) ? rawSid : '';
+var stopped = false, loaded = false, connecting = false, launching = false;
+var plan = 'free', expiresAt = 0, attempts = 0, lastActivity = Date.now();
+var statusTimer = null, countdownTimer = null, keepaliveTimer = null, loadWatchdog = null, retryTimer = null;
+var primaryAction = null;
 
-var POLL_IDLE = 15000;      // опрос статуса в спокойном режиме
-var POLL_CONNECT = 3000;    // опрос пока подключаемся
-var KEEPALIVE_EVERY = 60000;// продление lastSeen, если пользователь реально работает
-var ACTIVE_WINDOW = 5 * 60000; // считаем пользователя активным 5 минут после ввода
+var POLL_IDLE = 15000, POLL_CONNECT = 3000, KEEPALIVE_EVERY = 60000, ACTIVE_WINDOW = 300000;
 
 /* ---------------- утилиты ---------------- */
 function planName(k) { return { free: 'Free', pro: 'Pro', proplus: 'Pro+' }[k] || k || 'Free'; }
-function planClass(k) {
-  return 'pill ' + (k === 'pro' ? 'pill-pro' : k === 'proplus' ? 'pill-proplus' : 'pill-free');
-}
+function planClass(k) { return 'pill ' + (k === 'pro' ? 'pill-pro' : k === 'proplus' ? 'pill-proplus' : 'pill-free'); }
 function two(n) { return ('0' + n).slice(-2); }
 function fmt(sec) {
   sec = Math.max(0, Math.floor(sec));
   var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h > 0 ? h + ':' + two(m) + ':' + two(s) : two(m) + ':' + two(s);
 }
-function setStatus(t) { if (elStatus) elStatus.textContent = t; }
-function markActivity() { lastActivity = Date.now(); }
-
-function showOverlay(title, text) {
-  if (ovTitle) ovTitle.textContent = title;
-  if (ovText) ovText.textContent = text || '';
-  if (overlay) overlay.classList.remove('off');
+function setStatus(text, kind) {
+  if (elStatus) elStatus.textContent = text;
+  if (stateDot) stateDot.className = 'state-dot' + (kind ? ' ' + kind : '');
 }
-function hideOverlay() { if (overlay) overlay.classList.add('off'); }
-
+function markActivity() { lastActivity = Date.now(); }
+function toast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function () { toastEl.classList.remove('on'); }, 2200);
+}
 function stopTimers() {
   clearInterval(statusTimer); statusTimer = null;
   clearInterval(countdownTimer); countdownTimer = null;
   clearInterval(keepaliveTimer); keepaliveTimer = null;
   clearTimeout(loadWatchdog); loadWatchdog = null;
-  clearTimeout(probeTimer); probeTimer = null;
+  clearTimeout(retryTimer); retryTimer = null;
+}
+function restartStatusPoll(ms) {
+  clearInterval(statusTimer);
+  statusTimer = setInterval(function () { if (!document.hidden && !stopped) pollStatus(); }, ms);
+}
+function setSteps(n) {
+  if (!ovSteps) return;
+  ovSteps.classList.remove('hidden');
+  [step1, step2, step3].forEach(function (el, i) { if (el) el.classList.toggle('on', i < n); });
 }
 
-/* Жёсткая остановка: сессия недоступна/истекла */
-function fail(message, opts) {
-  opts = opts || {};
-  stopped = true;
-  connecting = false;
-  stopTimers();
-  if (spin) spin.style.display = 'none';
-  if (ovErr) { ovErr.textContent = message; ovErr.classList.remove('hidden'); }
-  if (ovRetry) {
-    ovRetry.classList.remove('hidden');
-    ovRetry.textContent = opts.retryLabel || 'На главную';
+/* Единый рендер оверлея: ровно одна главная кнопка + одна ссылка. Дублей нет. */
+function renderOverlay(o) {
+  o = o || {};
+  if (overlay) overlay.classList.remove('off');
+  if (ovArt) ovArt.className = 'vnc-art' + (o.tone ? ' ' + o.tone : '');
+  if (o.spin) {
+    if (ovIcon) ovIcon.classList.add('hidden');
+    if (ovSpin) ovSpin.classList.remove('hidden');
+  } else {
+    if (ovSpin) ovSpin.classList.add('hidden');
+    if (ovIcon) { ovIcon.classList.remove('hidden'); ovIcon.innerHTML = ICONS[o.icon || 'browser']; }
   }
-  showOverlay(opts.title || 'Сессия недоступна', opts.text || '');
-  setStatus(opts.status || 'ошибка');
-  try { frame.src = 'about:blank'; } catch (e) {}
+  if (ovTitle) ovTitle.textContent = o.title || '';
+  if (ovText) ovText.textContent = o.text || '';
+  if (ovErr) {
+    if (o.error) { ovErr.textContent = o.error; ovErr.classList.remove('hidden'); }
+    else { ovErr.textContent = ''; ovErr.classList.add('hidden'); }
+  }
+  if (o.steps) setSteps(o.steps); else if (ovSteps) ovSteps.classList.add('hidden');
+
+  primaryAction = o.onPrimary || null;
+  if (ovPrimary) {
+    if (o.primaryLabel) {
+      ovPrimary.classList.remove('hidden');
+      ovPrimary.disabled = !!o.primaryDisabled;
+      ovPrimary.classList.toggle('loading', !!o.primaryBusy);
+      if (ovPrimaryLabel) ovPrimaryLabel.textContent = o.primaryLabel;
+    } else {
+      ovPrimary.classList.add('hidden');
+    }
+  }
+  if (ovSecondary) {
+    if (o.secondaryLabel) {
+      ovSecondary.classList.remove('hidden');
+      ovSecondary.setAttribute('href', o.secondaryHref || '/');
+      ovSecondary.innerHTML = '<span class="btn-in">' + o.secondaryLabel + '</span>';
+    } else {
+      ovSecondary.classList.add('hidden');
+    }
+  }
+  if (ovHint) {
+    if (o.hint) { ovHint.classList.remove('hidden'); if (ovHintText) ovHintText.textContent = o.hint; }
+    else ovHint.classList.add('hidden');
+  }
+  if (!o.spin && ovPrimary && !ovPrimary.classList.contains('hidden') && !o.primaryBusy) {
+    setTimeout(function () { try { ovPrimary.focus({ preventScroll: true }); } catch (e) {} }, 60);
+  }
+}
+function hideOverlay() { if (overlay) overlay.classList.add('off'); }
+
+function setBarActive(on) {
+  if (btnRe) btnRe.disabled = !on;
+  if (btnFs) btnFs.disabled = !on;
+}
+function setBarStopped() {
+  if (btnRe) btnRe.disabled = true;
+  if (btnFs) btnFs.disabled = true;
+  if (btnEnd) {
+    btnEnd.classList.remove('btn-danger');
+    btnEnd.classList.add('btn-ghost');
+    btnEnd.disabled = false;
+  }
+  if (endLabel) endLabel.textContent = 'На главную';
 }
 
-/* ---------------- валидация ссылки ---------------- */
-if (!/^[a-f0-9]{32}$/.test(sid)) {
-  fail('Ссылка на сессию некорректна или устарела.\nВернитесь на главную и запустите браузер заново.', {
-    title: 'Неверная ссылка',
-    text: 'Адрес сессии должен содержать 32 hex-символа.',
-    status: 'неверная ссылка'
-  });
-  return;
-}
-if (!frame) {
-  // разметка не та — не падаем молча
-  console.error('[NEXUS] не найден #vnc-frame: проверьте browser.html');
-  return;
-}
-
-/* ---------------- API своей сессии ---------------- */
+/* ---------------- API ---------------- */
 function api(method) {
   return fetch('/api/session/' + encodeURIComponent(sid), {
-    method: method || 'GET',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'accept': 'application/json' }
+    method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
+    headers: { accept: 'application/json' }
   }).then(function (r) {
     return r.json().catch(function () { return {}; }).then(function (data) {
-      if (!r.ok) {
-        var err = new Error(data && data.error ? data.error : 'HTTP ' + r.status);
-        err.status = r.status;
-        throw err;
-      }
+      if (!r.ok) { var e = new Error(data && data.error ? data.error : 'HTTP ' + r.status); e.status = r.status; throw e; }
       return data;
     });
   });
 }
-
-/* Лёгкий запрос к прокси сессии: сервер обновляет lastSeen (touch) */
 function keepalive() {
-  if (stopped || document.hidden) return;
-  if (Date.now() - lastActivity > ACTIVE_WINDOW) return; // пользователь ушёл — не продлеваем
-  fetch('/s/' + sid + '/vnc.html', {
-    method: 'HEAD',
-    credentials: 'same-origin',
-    cache: 'no-store'
-  }).catch(function () {});
+  if (stopped || !sid || document.hidden) return;
+  if (Date.now() - lastActivity > ACTIVE_WINDOW) return;
+  fetch('/s/' + sid + '/vnc.html', { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).catch(function () {});
+}
+function probeStream() {
+  return fetch('/s/' + sid + '/vnc.html', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
+    .then(function (r) {
+      if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+      return true;
+    });
 }
 
-/* Проверка доступности потока: отличаем «контейнер ещё не готов» от «нет доступа» */
-function probeStream() {
-  return fetch('/s/' + sid + '/vnc.html', {
-    method: 'GET',
-    credentials: 'same-origin',
-    cache: 'no-store'
+/* ---------------- запуск новой сессии ---------------- */
+function launch() {
+  if (launching) return;
+  launching = true;
+  markActivity();
+  renderOverlay({
+    spin: true, steps: 1,
+    title: 'Создаю сессию…',
+    text: 'Поднимаю изолированный контейнер с Chromium. Первый запуск может занять до двух минут.',
+    primaryLabel: 'Создаю…', primaryBusy: true, primaryDisabled: true,
+    secondaryLabel: 'Отмена', secondaryHref: '/'
+  });
+  setStatus('создание сессии…', 'wait');
+
+  fetch('/api/session', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: '{}'
   }).then(function (r) {
-    if (r.status === 403) { var e = new Error('forbidden'); e.status = 403; throw e; }
-    if (r.status === 404) { var e2 = new Error('gone'); e2.status = 404; throw e2; }
-    if (!r.ok) { var e3 = new Error('HTTP ' + r.status); e3.status = r.status; throw e3; }
-    return true;
+    return r.json().catch(function () { return {}; }).then(function (data) {
+      if (!r.ok) { var e = new Error(data && data.error ? data.error : 'HTTP ' + r.status); e.status = r.status; throw e; }
+      return data;
+    });
+  }).then(function (s) {
+    var dest = s && (s.shellUrl || s.url);
+    if (!dest) throw new Error('Сервер не вернул адрес сессии.');
+    setStatus('сессия готова', 'live');
+    renderOverlay({
+      spin: true, steps: 2, title: 'Сессия готова', text: 'Открываю поток…',
+      primaryLabel: 'Открываю…', primaryBusy: true, primaryDisabled: true
+    });
+    location.assign(dest);
+  }).catch(function (e) {
+    launching = false;
+    setStatus('не удалось запустить', 'bad');
+    var msg = e && e.message ? e.message : 'неизвестная ошибка';
+    if (e.status === 429) {
+      renderOverlay({
+        icon: 'alert', tone: 'err', title: 'Лимит сессий',
+        text: 'У вас уже есть активная сессия. Завершите её в кабинете или повысьте тариф.',
+        error: msg, primaryLabel: 'Открыть кабинет',
+        onPrimary: function () { location.assign('/account.html'); },
+        secondaryLabel: 'На главную', secondaryHref: '/'
+      });
+    } else if (e.status === 503) {
+      renderOverlay({
+        icon: 'plug', tone: 'err', title: 'Сервер сессий недоступен',
+        text: 'Бэкенд не поднимает контейнеры. Проверьте, что сервер запущен и Docker доступен.',
+        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
+        secondaryLabel: 'На главную', secondaryHref: '/',
+        hint: 'Локально: docker compose up -d server'
+      });
+    } else if (!e.status) {
+      renderOverlay({
+        icon: 'plug', tone: 'err', title: 'Нет связи с сервером',
+        text: 'Похоже, сайт открыт как статика без бэкенда. Запустите Node-сервер с Docker и повторите.',
+        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
+        secondaryLabel: 'На главную', secondaryHref: '/',
+        hint: 'Проверка: откройте /api/health — должен вернуть {"ok":true}'
+      });
+    } else {
+      renderOverlay({
+        icon: 'alert', tone: 'err', title: 'Не удалось создать сессию',
+        text: 'Сервер вернул ошибку. Подробности ниже — они помогут понять причину.',
+        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
+        secondaryLabel: 'На главную', secondaryHref: '/'
+      });
+    }
   });
 }
 
-/* ---------------- подключение потока ---------------- */
+/* ---------------- поток ---------------- */
 function vncSrc() {
-  return '/s/' + sid + '/vnc.html'
-    + '?autoconnect=true'
-    + '&resize=scale'
-    + '&reconnect=true'
-    + '&reconnect_delay=2000'
-    + '&show_dot=true'
+  return '/s/' + sid + '/vnc.html?autoconnect=true&resize=scale&reconnect=true&reconnect_delay=2000'
     + '&path=' + encodeURIComponent('/s/' + sid + '/websockify');
 }
-
 function connect() {
-  if (stopped) return;
-  connecting = true;
-  loaded = false;
-  attempts++;
-
-  if (spin) spin.style.display = '';
-  if (ovErr) ovErr.classList.add('hidden');
-  if (ovRetry) ovRetry.classList.add('hidden');
-  showOverlay('Подключаю поток…', 'Загружаю клиент KasmVNC. Обычно это занимает 5–15 секунд.');
-  setStatus('подключение…');
-
+  if (stopped || !sid) return;
+  connecting = true; loaded = false; attempts++;
+  setBarActive(false);
+  setStatus('подключение…', 'wait');
+  renderOverlay({
+    spin: true, steps: 2, title: 'Подключаю поток…',
+    text: 'Загружаю клиент KasmVNC. Обычно это занимает 5–15 секунд.',
+    secondaryLabel: 'Завершить сессию', secondaryHref: '#end'
+  });
   try { frame.src = 'about:blank'; } catch (e) {}
-  // небольшая пауза, чтобы iframe гарантированно перезагрузился
   setTimeout(function () { if (!stopped) frame.src = vncSrc(); }, 60);
 
   clearTimeout(loadWatchdog);
   loadWatchdog = setTimeout(function () {
     if (loaded || stopped) return;
-    ovText.textContent = 'Контейнер отвечает медленно. Проверяю доступность потока…';
+    if (ovText) ovText.textContent = 'Контейнер отвечает медленно. Проверяю доступность потока…';
     probeStream().then(function () {
       if (loaded || stopped) return;
-      ovText.textContent = 'Поток доступен, но клиент ещё грузится. Если экран не появился — нажмите «Переподключить».';
-      if (attempts < 3) {
-        probeTimer = setTimeout(function () { if (!loaded && !stopped) connect(); }, 6000);
-      }
+      if (ovText) ovText.textContent = 'Поток доступен, клиент ещё грузится. Если экран не появился — нажмите «Переподключить».';
+      setBarActive(true);
+      if (attempts < 3) retryTimer = setTimeout(function () { if (!loaded && !stopped) connect(); }, 6000);
     }).catch(function (e) {
       if (stopped) return;
-      if (e.status === 403) {
-        fail('Доступ к этой сессии запрещён.\nВойдите в тот же аккаунт (или тот же браузер для гостя) либо создайте новую сессию.', {
-          title: 'Нет доступа', status: 'нет доступа'
-        });
-      } else if (e.status === 404) {
-        fail('Сессия уже завершена сервером: истёк лимит времени или бездействие.\nСоздайте новую на главной странице.', {
-          title: 'Сессия завершена', status: 'завершена'
-        });
-      } else {
-        ovText.textContent = 'Поток пока недоступен (' + e.message + '). Повторяю попытку…';
-        if (attempts < 5) probeTimer = setTimeout(function () { if (!stopped) connect(); }, 5000);
-        else if (ovRetry) { ovRetry.classList.remove('hidden'); ovRetry.textContent = 'Переподключить'; }
-      }
+      if (e.status === 403) return failForbidden();
+      if (e.status === 404) return failGone();
+      if (ovText) ovText.textContent = 'Поток пока недоступен (' + e.message + '). Повторяю…';
+      if (attempts < 5) retryTimer = setTimeout(function () { if (!stopped) connect(); }, 5000);
+      else { setBarActive(true); renderOverlay({ icon: 'alert', tone: 'err', title: 'Поток не отвечает', text: 'Контейнер запущен, но клиент не загрузился. Переподключитесь или создайте новую сессию.', primaryLabel: 'Переподключить', onPrimary: function () { attempts = 0; connect(); }, secondaryLabel: 'Новая сессия', secondaryHref: '/browser.html' }); }
     });
   }, 18000);
-
   restartStatusPoll(POLL_CONNECT);
 }
 
@@ -217,186 +289,202 @@ frame.addEventListener('load', function () {
   if (stopped) return;
   var src = frame.getAttribute('src') || '';
   if (!src || src === 'about:blank') return;
-  loaded = true;
-  connecting = false;
-  attempts = 0;
-  clearTimeout(loadWatchdog);
-  clearTimeout(probeTimer);
+  loaded = true; connecting = false; attempts = 0;
+  clearTimeout(loadWatchdog); clearTimeout(retryTimer);
   hideOverlay();
-  setStatus('активна');
+  setBarActive(true);
+  setStatus('активна', 'live');
   restartStatusPoll(POLL_IDLE);
   markActivity();
   setTimeout(function () { try { frame.focus(); } catch (e) {} }, 250);
 });
 
-frame.addEventListener('error', function () {
-  if (stopped || loaded) return;
-  ovText.textContent = 'Не удалось загрузить клиент потока. Пробую ещё раз…';
-  if (attempts < 5) probeTimer = setTimeout(function () { if (!stopped) connect(); }, 4000);
-});
+/* ---------------- терминальные состояния ---------------- */
+function terminal(o) {
+  stopped = true; connecting = false;
+  stopTimers();
+  setBarStopped();
+  try { frame.src = 'about:blank'; } catch (e) {}
+  renderOverlay(o);
+}
+function failForbidden() {
+  setStatus('нет доступа', 'bad');
+  terminal({
+    icon: 'lock', tone: 'err', title: 'Нет доступа к сессии',
+    text: 'Сессия принадлежит другому аккаунту или гостю. Войдите тем же способом либо создайте новую.',
+    primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
+    secondaryLabel: 'В кабинет', secondaryHref: '/account.html'
+  });
+}
+function failGone() {
+  setStatus('завершена', 'bad');
+  terminal({
+    icon: 'clock', tone: 'err', title: 'Сессия завершена',
+    text: 'Сервер остановил контейнер: истёк лимит времени или бездействие.',
+    primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
+    secondaryLabel: 'На главную', secondaryHref: '/'
+  });
+}
+function relaunch() {
+  stopped = false; loaded = false; sid = '';
+  if (sidChip) sidChip.classList.add('hidden');
+  if (elTimer) { elTimer.textContent = '--:--'; elTimer.classList.remove('warn-ttl'); }
+  if (btnEnd) { btnEnd.classList.add('btn-danger'); btnEnd.classList.remove('btn-ghost'); }
+  if (endLabel) endLabel.textContent = 'Завершить';
+  expiresAt = 0; attempts = 0;
+  history.replaceState(null, '', '/browser.html');
+  launch();
+}
 
-/* ---------------- статус, тариф, таймер ---------------- */
+/* ---------------- статус и таймер ---------------- */
 function applyStatus(st) {
   if (st.plan) {
     plan = st.plan;
     if (elPlan) { elPlan.textContent = planName(plan); elPlan.className = planClass(plan); }
     if (adBox) adBox.style.display = plan === 'free' ? '' : 'none';
-    if (adBody && plan === 'free') {
-      adBody.innerHTML = 'Место для рекламного блока · <a href="/#plans">' + planName('pro') + ' убирает рекламу</a>';
-    }
+    if (adBody && plan === 'free') adBody.innerHTML = 'Место для рекламного блока · <a href="/#plans">Pro убирает рекламу</a>';
   }
-  if (typeof st.expiresInSec === 'number') {
-    expiresAt = Date.now() + st.expiresInSec * 1000;
-    tickCountdown();
-  }
+  if (typeof st.expiresInSec === 'number') { expiresAt = Date.now() + st.expiresInSec * 1000; tickCountdown(); }
 }
-
 function pollStatus() {
-  if (stopped) return;
+  if (stopped || !sid) return;
   api('GET').then(function (st) {
     applyStatus(st);
-    if (loaded) setStatus('активна');
-    else if (!connecting) setStatus('ожидание потока…');
+    if (loaded) setStatus('активна', 'live');
+    else if (!connecting) setStatus('ожидание потока…', 'wait');
   }).catch(function (e) {
-    if (e.status === 404) {
-      fail('Сессия завершена сервером (лимит времени или бездействие).\nСоздайте новую на главной странице.', {
-        title: 'Сессия завершена', status: 'завершена'
-      });
-    } else if (e.status === 403) {
-      fail('Это не ваша сессия или доступ истёк.\nВойдите в тот же аккаунт либо создайте новую сессию.', {
-        title: 'Нет доступа', status: 'нет доступа'
-      });
-    } else {
-      setStatus('нет связи, повторяю…');
-    }
+    if (e.status === 404) failGone();
+    else if (e.status === 403) failForbidden();
+    else setStatus('нет связи, повторяю…', 'wait');
   });
 }
-
 function tickCountdown() {
   if (!expiresAt || !elTimer) return;
   var left = Math.round((expiresAt - Date.now()) / 1000);
   elTimer.textContent = fmt(left);
   elTimer.classList.toggle('warn-ttl', left <= 120);
   if (left <= 0) {
-    fail('Время сессии по тарифу ' + planName(plan) + ' истекло.\nСоздайте новую сессию на главной странице.', {
-      title: 'Время истекло', status: 'время истекло'
+    setStatus('время истекло', 'bad');
+    terminal({
+      icon: 'clock', tone: 'err', title: 'Время истекло',
+      text: 'Лимит тарифа ' + planName(plan) + ' исчерпан. Запустите новую сессию.',
+      primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
+      secondaryLabel: 'Тарифы', secondaryHref: '/#plans'
     });
-  } else if (left === 120) {
-    setStatus('осталось 2 минуты');
-  }
+  } else if (left === 120) setStatus('осталось 2 минуты', 'wait');
 }
 
-function restartStatusPoll(ms) {
-  clearInterval(statusTimer);
-  statusTimer = setInterval(function () { if (!document.hidden) pollStatus(); }, ms);
-}
-
-/* ---------------- управление ---------------- */
+/* ---------------- обработчики ---------------- */
+if (ovPrimary) ovPrimary.addEventListener('click', function () {
+  if (typeof primaryAction === 'function') primaryAction();
+});
+if (ovSecondary) ovSecondary.addEventListener('click', function (e) {
+  if (ovSecondary.getAttribute('href') === '#end') { e.preventDefault(); endSession(); }
+});
 if (btnRe) btnRe.addEventListener('click', function () {
-  if (stopped) { location.assign('/'); return; }
-  attempts = 0;
-  connect();
+  if (stopped || !sid) return;
+  attempts = 0; connect();
 });
-
-if (ovRetry) ovRetry.addEventListener('click', function () {
-  if (stopped) { location.assign('/'); return; }
-  attempts = 0;
-  connect();
-});
-
 if (btnFs) btnFs.addEventListener('click', function () {
   var target = wrap || frame;
   var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
   if (!fsEl) {
-    var req = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
+    var req = target.requestFullscreen || target.webkitRequestFullscreen;
     if (req) { try { req.call(target); } catch (e) {} }
-    else { try { frame.focus(); } catch (e) {} }
   } else {
-    var exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    var exit = document.exitFullscreen || document.webkitExitFullscreen;
     if (exit) { try { exit.call(document); } catch (e) {} }
   }
 });
-
 function syncFsLabel() {
-  if (!btnFs) return;
   var on = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-  btnFs.title = on ? 'Выйти из полного экрана' : 'Во весь экран';
-  var label = btnFs.querySelector('.hide-mobile');
-  if (label) label.textContent = on ? 'Свернуть' : 'Весь экран';
+  if (fsLabel) fsLabel.textContent = on ? 'Свернуть' : 'Весь экран';
+  if (btnFs) btnFs.title = on ? 'Выйти из полного экрана' : 'Во весь экран';
 }
 document.addEventListener('fullscreenchange', syncFsLabel);
 document.addEventListener('webkitfullscreenchange', syncFsLabel);
 
-if (btnEnd) btnEnd.addEventListener('click', function () {
+function endSession() {
+  if (!sid) { location.assign('/'); return; }
   if (!confirm('Завершить сессию? Контейнер и все его данные будут удалены.')) return;
-  btnEnd.disabled = true;
-  setStatus('завершаю…');
+  if (btnEnd) btnEnd.disabled = true;
+  setStatus('завершаю…', 'wait');
   api('DELETE').then(function () {
-    stopped = true;
-    stopTimers();
-    try { frame.src = 'about:blank'; } catch (e) {}
-    if (spin) spin.style.display = 'none';
-    if (ovErr) ovErr.classList.add('hidden');
-    if (ovRetry) ovRetry.classList.add('hidden');
-    showOverlay('Сессия завершена', 'Контейнер удалён, данные стёрты. Возвращаю на главную…');
-    setStatus('завершена');
-    setTimeout(function () { location.assign('/'); }, 1100);
+    setStatus('завершена', '');
+    terminal({
+      icon: 'check', tone: 'ok', title: 'Сессия завершена',
+      text: 'Контейнер удалён, данные стёрты. Можно запустить новую — она будет чистой.',
+      primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
+      secondaryLabel: 'На главную', secondaryHref: '/'
+    });
   }).catch(function (e) {
-    btnEnd.disabled = false;
-    if (e.status === 404) {
-      fail('Сессия уже была завершена сервером.', { title: 'Сессия завершена', status: 'завершена' });
-      return;
-    }
+    if (btnEnd) btnEnd.disabled = false;
+    if (e.status === 404) { failGone(); return; }
     alert('Не удалось завершить сессию: ' + e.message);
-    setStatus(loaded ? 'активна' : 'подключение…');
+    setStatus(loaded ? 'активна' : 'подключение…', loaded ? 'live' : 'wait');
   });
+}
+if (btnEnd) btnEnd.addEventListener('click', function () {
+  if (stopped && !sid) { location.assign('/'); return; }
+  endSession();
 });
 
-/* ---------------- активность пользователя ---------------- */
-['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (evt) {
-  window.addEventListener(evt, markActivity, { passive: true });
-});
-if (wrap) wrap.addEventListener('pointerdown', function () {
-  markActivity();
-  try { frame.focus(); } catch (e) {}
-});
-window.addEventListener('focus', function () {
-  markActivity();
-  if (!stopped) pollStatus();
-});
-
-document.addEventListener('visibilitychange', function () {
-  if (stopped) return;
-  if (document.hidden) {
-    clearInterval(statusTimer); statusTimer = null;
-  } else {
-    markActivity();
-    pollStatus();
-    restartStatusPoll(loaded ? POLL_IDLE : POLL_CONNECT);
+if (btnCopySid) btnCopySid.addEventListener('click', function () {
+  var text = sid || rawSid;
+  if (!text) return;
+  var done = function () { toast('ID сессии скопирован'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('Не удалось скопировать'); }
+    ta.remove();
   }
 });
 
-window.addEventListener('online', function () {
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (evt) {
+  window.addEventListener(evt, markActivity, { passive: true });
+});
+if (wrap) wrap.addEventListener('pointerdown', function () { markActivity(); try { frame.focus(); } catch (e) {} });
+window.addEventListener('focus', function () { markActivity(); if (!stopped && sid) pollStatus(); });
+document.addEventListener('visibilitychange', function () {
   if (stopped) return;
-  setStatus('связь восстановлена');
-  pollStatus();
-  if (!loaded) connect();
+  if (document.hidden) { clearInterval(statusTimer); statusTimer = null; }
+  else { markActivity(); if (sid) { pollStatus(); restartStatusPoll(loaded ? POLL_IDLE : POLL_CONNECT); } }
 });
-window.addEventListener('offline', function () { if (!stopped) setStatus('нет сети'); });
-
-window.addEventListener('beforeunload', function () {
-  stopped = true;
-  stopTimers();
+window.addEventListener('online', function () {
+  if (stopped || !sid) return;
+  setStatus('связь восстановлена', 'wait'); pollStatus(); if (!loaded) connect();
 });
+window.addEventListener('offline', function () { if (!stopped) setStatus('нет сети', 'bad'); });
+window.addEventListener('beforeunload', function () { stopped = true; stopTimers(); });
 
-/* ---------------- старт ---------------- */
-if (elTimer) elTimer.textContent = '--:--';
+/* ---------------- инициализация ---------------- */
 if (elPlan) { elPlan.textContent = planName(plan); elPlan.className = planClass(plan); }
 syncFsLabel();
+setBarActive(false);
 
-pollStatus();
-connect();
-countdownTimer = setInterval(tickCountdown, 1000);
-keepaliveTimer = setInterval(keepalive, KEEPALIVE_EVERY);
-restartStatusPoll(POLL_CONNECT);
+if (sid) {
+  if (sidChip) sidChip.classList.remove('hidden');
+  if (sidShort) sidShort.textContent = sid.slice(0, 8) + '…' + sid.slice(-4);
+  countdownTimer = setInterval(tickCountdown, 1000);
+  keepaliveTimer = setInterval(keepalive, KEEPALIVE_EVERY);
+  pollStatus();
+  connect();
+} else {
+  setStatus(rawSid ? 'неверная ссылка' : 'готов к запуску', rawSid ? 'bad' : '');
+  if (btnEnd) { btnEnd.classList.add('btn-danger'); }
+  renderOverlay({
+    icon: 'play',
+    title: rawSid ? 'Ссылка на сессию некорректна' : 'Удалённый браузер',
+    text: rawSid
+      ? 'Адрес сессии повреждён или устарел. Запустите новую — это займёт до двух минут при первом старте.'
+      : 'Chromium работает в изолированном контейнере на сервере. Вы управляете им прямо здесь — с компьютера или телефона.',
+    primaryLabel: 'Запустить браузер', onPrimary: launch,
+    secondaryLabel: 'На главную', secondaryHref: '/',
+    hint: 'Free: 1 сессия · 1 час · 1280×800'
+  });
+}
 })();
