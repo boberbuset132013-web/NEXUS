@@ -1,8 +1,8 @@
 {
   "name": "nexus-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "NEXUS: удалённый браузер в Docker + аккаунты OAuth + тарифы и подписки.",
+  "description": "NEXUS: удалённый браузер (локальный Chromium) + аккаунты OAuth + тарифы и подписки.",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
@@ -13,8 +13,11 @@
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
-    "dockerode": "^4.0.2",
+    "cookie-parser": "^1.4.6",
     "express": "^4.19.2",
-    "ws": "^8.18.0"
+    "puppeteer-core": "^23.5.0"
+  },
+  "optionalDependencies": {
+    "@sparticuz/chromium": "^127.0.0"
   }
 }
