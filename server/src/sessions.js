@@ -1,409 +1,214 @@
 'use strict';
-/*
- * NEXUS — браузерные сессии: создание, доступ, завершение + HTTP/WS прокси.
- *
- * Владение и изоляция:
- *  - сессия привязана к user_id (авторизованный) ИЛИ guest_id (гость);
- *  - доступ к /s/:id/* и /websockify разрешён только владельцу (по серверной
- *    сессии/cookie гостя + токену сессии, хеш которого хранится в БД);
- *  - сервер при перезапуске восстанавливает сессии из SQLite и подхватывает
- *    живые контейнеры (reconcile), мёртвые — удаляет из БД.
- */
+/* Браузерные сессии: локальный Chromium как процесс (без Docker-in-Docker).
+   Каждая сессия = отдельный BrowserContext в одном процессе Chromium.
+   Изоляция процессная, не контейнерная — для продакшена нужен отдельный
+   хост на сессию или managed-провайдер (Steel/Browserbase). */
 const crypto = require('crypto');
-const http = require('http');
-const net = require('net');
 const express = require('express');
-const Docker = require('dockerode');
-const { WebSocketServer, WebSocket } = require('ws');
-const config = require('./config');
+const puppeteer = require('puppeteer-core');
+const chromium = require('@sparticuz/chromium');
 const { stmts, now } = require('./db');
 const { PLANS } = require('./plans');
 const { rateLimit } = require('./ratelimit');
+const config = require('./config');
 
-const docker = new Docker();
 const router = express.Router();
-// Живые сессии: id -> { tokenHash, userId, guestId, containerId, ip, resolution, plan, createdAt, lastSeen }
 const live = new Map();
+let browser = null;
 
-function sha256(s) {
-  return crypto.createHash('sha256').update(s).digest('hex');
-}
-function touch(s) {
-  s.lastSeen = now();
-  stmts.touchBrowserSession.run(s.lastSeen, liveId(s));
-}
-function liveId(s) {
-  for (const [id, v] of live) if (v === s) return id;
-  return null;
-}
-
-// --- утилиты ожидания ---
-function waitForPort(ip, port, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      const sock = new net.Socket();
-      sock.setTimeout(1500);
-      sock.once('connect', () => { sock.end(); resolve(); });
-      sock.once('error', retry);
-      sock.once('timeout', () => { sock.destroy(); retry(); });
-      sock.connect(port, ip);
-      function retry() {
-        sock.destroy();
-        if (Date.now() > deadline) {
-          return reject(new Error(`Таймаут: порт ${port} (${ip}) не открылся за ${timeoutMs / 1000} с. Смотрите: docker logs nexus-<id>`));
-        }
-        setTimeout(attempt, 700);
-      }
-    };
-    attempt();
-  });
-}
-
-async function waitForContainerIp(container, networkName, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const info = await container.inspect();
-    const nets = info.NetworkSettings && info.NetworkSettings.Networks;
-    const net = nets && nets[networkName];
-    if (net && net.IPAddress) return net.IPAddress;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`Таймаут: контейнер не получил IP в сети ${networkName}`);
-}
-
-// Отдельная Docker bridge-сеть для каждой сессии. К ней подключаются
-// только сервер и соответствующий браузерный контейнер.
-async function attachServerToNetwork(network) {
-  const server = docker.getContainer(config.serverContainerName);
-  const serverInfo = await server.inspect();
-  const netInfo = await network.inspect();
-  if (netInfo.Containers && netInfo.Containers[serverInfo.Id]) return serverInfo.Id;
-  await network.connect({ Container: serverInfo.Id });
-  return serverInfo.Id;
-}
-
-async function removeSessionNetwork(networkName) {
-  if (!networkName || networkName === config.networkName) return;
-  try {
-    const network = docker.getNetwork(networkName);
-    const server = docker.getContainer(config.serverContainerName);
-    const info = await server.inspect().catch(() => null);
-    if (info) await network.disconnect({ Container: info.Id, Force: true }).catch(() => {});
-    await network.remove().catch(() => {});
-  } catch { /* сеть уже удалена */ }
-}
-
-// --- создание сессии (гость и Free — одинаковые лимиты; план берём у юзера) ---
-router.post('/api/session', rateLimit({
-  windowMs: 60 * 1000,
-  max: config.sessionRateLimit,
-  keyFn: (req) => req.ip || 'unknown',
-}), async (req, res) => {
-  const user = req.user || null;
-  const guestId = user ? null : req.guestId;
-  const ownerKey = user ? `user:${user.id}` : `guest:${guestId}`;
-
-  const sub = user ? stmts.getSubscription.get(user.id) : null;
-  const planKey = sub && sub.status === 'active' && (!sub.expires_at || sub.expires_at > now()) && PLANS[sub.plan] ? sub.plan : 'free';
-  const plan = PLANS[planKey];
-  const lim = plan.limits;
-
-  // лимит одновременных сессий владельца
-  const owned = [...live.values()].filter((s) =>
-    (user && s.userId === user.id) || (!user && s.guestId === guestId));
-  if (owned.length >= lim.maxSessions) {
-    return res.status(429).json({
-      error: `Лимит тарифа ${plan.name}: не более ${lim.maxSessions} одновременной(-ых) сессии(-й). Завершите текущую.`,
-    });
-  }
-
-  const id = crypto.randomBytes(16).toString('hex');
-  const token = crypto.randomBytes(24).toString('hex');
-  let container;
-  const sessionNetworkName = `${config.sessionNetworkPrefix}${id}`;
-  try {
-    const sessionNetwork = await docker.createNetwork({
-      Name: sessionNetworkName,
-      Driver: 'bridge',
-      CheckDuplicate: true,
-      Labels: { 'nexus.session': id, 'nexus.owner': ownerKey },
-    });
-    await attachServerToNetwork(sessionNetwork);
-
-    container = await docker.createContainer({
-      Image: config.browserImage,
-      name: `nexus-${id}`,
-      Env: [`RESOLUTION=${lim.resolution}`],
-      Labels: {
-        'nexus.session': id,
-        'nexus.owner': ownerKey,
-        'nexus.plan': planKey,
-      },
-      HostConfig: {
-        Memory: 2 * 1024 * 1024 * 1024,
-        NanoCpus: 2 * 1000000000,
-        AutoRemove: true,
-        NetworkMode: sessionNetworkName,
-        SecurityOpt: ['no-new-privileges:true'],
-        PidsLimit: 512,
-        Init: true,
-      },
-    });
-    await container.start();
-    const ip = await waitForContainerIp(container, sessionNetworkName, 20000);
-    await waitForPort(ip, config.vncHttpPort, config.startTimeoutMs);
-
-    const row = {
-      id, token_hash: sha256(token), user_id: user ? user.id : null, guest_id: guestId,
-      container_id: container.id, network_name: sessionNetworkName, ip, resolution: lim.resolution, plan: planKey,
-      created_at: now(), last_seen: now(),
-    };
-    stmts.insertBrowserSession.run(row);
-    live.set(id, {
-      tokenHash: row.token_hash, userId: row.user_id, guestId: row.guest_id,
-      containerId: container.id, networkName: sessionNetworkName, ip, resolution: lim.resolution, plan: planKey,
-      createdAt: row.created_at, lastSeen: row.last_seen,
-    });
-    // Секрет доступа не попадает в URL, историю браузера или JavaScript.
-    // Клиент получает только HttpOnly-cookie, ограниченную путём этой сессии.
-    res.append('Set-Cookie',
-      `nexus_tok_${id}=${token}; Path=/s/${id}; HttpOnly; SameSite=Strict; Max-Age=${lim.sessionMinutes * 60}${config.secureCookies ? '; Secure' : ''}`);
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.json({
-      sessionId: id,
-      plan: planKey,
-      durationMin: lim.sessionMinutes,
-      shellUrl: `/browser.html?sid=${id}`,
-      vncUrl: `/s/${id}/vnc.html?autoconnect=true&resize=scale&path=/s/${id}/websockify`,
-    });
-  } catch (e) {
-    if (container) {
-      try { await container.stop({ t: 3 }); } catch { /* уже остановлен */ }
-      try { await container.remove({ v: true, force: true }); } catch { /* AutoRemove */ }
-    }
-    await removeSessionNetwork(sessionNetworkName);
-    res.status(500).json({ error: `Не удалось создать сессию: ${e.message}` });
-  }
-});
-
-// --- статус своей сессии ---
-router.get('/api/session/:id', (req, res) => {
-  const s = live.get(req.params.id);
-  if (!s) return res.status(404).json({ error: 'Сессия не найдена или завершена' });
-  if (!isOwner(req, s)) return res.status(403).json({ error: 'Это не ваша сессия' });
-  const plan = PLANS[s.plan];
-  const ttlMs = plan.limits.sessionMinutes * 60 * 1000;
-  res.json({
-    sessionId: req.params.id,
-    plan: s.plan,
-    createdAt: s.createdAt,
-    expiresInSec: Math.max(0, Math.round((s.createdAt + ttlMs - now()) / 1000)),
-  });
-});
-
-router.delete('/api/session/:id', async (req, res) => {
-  const s = live.get(req.params.id);
-  if (!s) return res.status(404).json({ error: 'Сессия не найдена' });
-  if (!isOwner(req, s)) return res.status(403).json({ error: 'Это не ваша сессия' });
-  await destroySession(req.params.id, 'запрос владельца');
-  res.append('Set-Cookie', `nexus_tok_${req.params.id}=; Path=/s/${req.params.id}; HttpOnly; SameSite=Strict; Max-Age=0${config.secureCookies ? '; Secure' : ''}`);
-  res.json({ ok: true });
-});
-
-// --- доступ: владелец + токен ---
-// Важно: WebSocket-upgrade НЕ проходит через Express-middleware, поэтому
-// идентичность (юзер/гость) определяем здесь самостоятельно по cookie.
-function parseCookiesRaw(req) {
-  const out = {};
-  for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > -1) { const k = part.slice(0, i).trim(); const v = part.slice(i + 1).trim(); try { out[k] = decodeURIComponent(v); } catch { out[k] = ''; } }
-  }
-  return out;
-}
-function resolveOwner(req) {
-  if (req.user !== undefined || req.guestId !== undefined) {
-    return { user: req.user || null, guestId: req.user ? null : req.guestId };
-  }
-  const c = parseCookiesRaw(req);
-  let user = null;
-  if (c.nexus_auth) {
-    const row = stmts.findAuthSession.get(sha256(c.nexus_auth), now());
-    if (row) user = stmts.findUserById.get(row.user_id) || null;
-  }
-  return { user, guestId: user ? null : c.nexus_guest || null };
+function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
+function ownerOf(req) {
+  const u = req.user || null;
+  return { user: u, guestId: u ? null : req.guestId };
 }
 function isOwner(req, s) {
-  const { user, guestId } = resolveOwner(req);
+  const { user, guestId } = ownerOf(req);
   return (user && s.userId === user.id) || (!user && s.guestId && s.guestId === guestId);
 }
 function hasAccess(req, s, id) {
   if (!isOwner(req, s)) return false;
-  const cookies = parseCookiesRaw(req);
-  return Boolean(cookies[`nexus_tok_${id}`]) && sha256(cookies[`nexus_tok_${id}`]) === s.tokenHash;
+  const tok = (req.cookies || {})['nexus_tok_' + id];
+  return Boolean(tok) && sha256(tok) === s.tokenHash;
 }
-// --- HTTP-прокси до веб-клиента KasmVNC в контейнере ---
-router.get('/s/:id', (req, res) => {
-  const s = live.get(req.params.id);
-  if (!s) return res.status(404).json({ error: 'Сессия не найдена' });
-  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'Доступ запрещён' });
-  res.redirect(`/s/${req.params.id}/vnc.html?autoconnect=true&resize=scale`);
-});
+function touch(s) {
+  s.lastSeen = now();
+  try { stmts.touchBrowserSession.run(s.lastSeen, s.id); } catch (e) {}
+}
+function viewport(r) {
+  const m = /^(\d+)x(\d+)$/.exec(r || '');
+  return m ? { width: +m[1], height: +m[2] } : { width: 1280, height: 800 };
+}
 
-router.use('/s/:id', (req, res) => {
-  const id = req.params.id;
-  const s = live.get(id);
-  if (!s) return res.status(404).json({ error: 'Сессия не найдена или завершена' });
-  touch(s);
-  if (!hasAccess(req, s, id)) {
-    return res.status(403).json({ error: 'Доступ запрещён: чужая сессия или неверный токен' });
-  }
-
-  const isVncPage = req.path.split('?')[0] === '/vnc.html';
-  const upstream = http.request({
-    host: s.ip,
-    port: config.vncHttpPort,
-    path: req.url,
-    method: req.method,
-    headers: (() => {
-      const headers = { ...req.headers };
-      // Не передаём браузерному контейнеру cookies и credentials NEXUS.
-      for (const name of [
-        'cookie', 'authorization', 'proxy-authorization',
-        'host', 'connection', 'upgrade', 'proxy-connection',
-        'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto',
-      ]) delete headers[name];
-      headers.host = `${s.ip}:${config.vncHttpPort}`;
-      return headers;
-    })(),
-  }, (up) => {
-    res.status(up.statusCode);
-    for (const [k, v] of Object.entries(up.headers)) {
-      if (['connection', 'transfer-encoding', 'keep-alive', 'set-cookie'].includes(k.toLowerCase())) continue;
-      res.setHeader(k, v);
-    }
-    // Разрешаем обрамление своей же страницей browser.html (та же origin)
-    res.setHeader('x-frame-options', 'SAMEORIGIN');
-    if (isVncPage) res.setHeader('referrer-policy', 'no-referrer');
-    up.pipe(res);
+async function ensureBrowser() {
+  if (browser && browser.connected) return browser;
+  const exe = await chromium.executablePath();
+  browser = await puppeteer.launch({
+    executablePath: exe,
+    headless: 'new',
+    args: [
+      ...chromium.args,
+      '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--disable-blink-features=AutomationControlled',
+      '--lang=en-US', '--timezone=UTC', '--mute-audio',
+      '--no-first-run', '--no-default-browser-check'
+    ]
   });
-  upstream.on('error', (e) => {
-    if (!res.headersSent) res.status(502).json({ error: `Контейнер сессии недоступен: ${e.message}` });
-    else res.destroy();
+  browser.on('disconnected', () => {
+    browser = null;
+    for (const [id] of live) destroySession(id, 'браузер упал');
   });
-  req.pipe(upstream);
-});
+  return browser;
+}
 
-// --- WebSocket-прокси ---
-const wss = new WebSocketServer({ noServer: true });
+router.post('/api/session', rateLimit({
+  windowMs: 60000, max: config.sessionRateLimit || 5, keyFn: (r) => r.ip || 'u'
+}), async (req, res) => {
+  try {
+    const { user, guestId } = ownerOf(req);
+    const sub = user ? stmts.getSubscription.get(user.id) : null;
+    const planKey = sub && sub.status === 'active' && (!sub.expires_at || sub.expires_at > now()) && PLANS[sub.plan] ? sub.plan : 'free';
+    const plan = PLANS[planKey];
+    const lim = plan.limits;
 
-function attachWebSocket(server) {
-  server.on('upgrade', (req, socket, head) => {
-    const m = req.url.match(/^\/s\/([a-f0-9]{32})\/websockify/);
-    if (!m) return socket.destroy();
-    const id = m[1];
-    const s = live.get(id);
-    if (!s || !hasAccess(req, s, id)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      return socket.destroy();
+    const owned = [...live.values()].filter(s => user ? s.userId === user.id : s.guestId === guestId);
+    if (owned.length >= lim.maxSessions) {
+      return res.status(429).json({ error: `Лимит тарифа ${plan.name}: ${lim.maxSessions} сессий. Завершите текущую.` });
     }
-    touch(s);
 
-    wss.handleUpgrade(req, socket, head, (client) => {
-      const upstream = new WebSocket(`ws://${s.ip}:${config.vncHttpPort}/websockify`);
-      upstream.on('open', () => {
-        client.on('message', (data, isBinary) => {
-          touch(s);
-          if (upstream.readyState === WebSocket.OPEN) upstream.send(data, { binary: isBinary });
-        });
-        upstream.on('message', (data, isBinary) => {
-          if (client.readyState === WebSocket.OPEN) client.send(data, { binary: isBinary });
-        });
-        client.on('error', () => upstream.close());
-        upstream.on('error', () => client.close());
-        client.on('close', () => upstream.close());
-        upstream.on('close', () => client.close());
-      });
-      upstream.on('error', () => client.close());
+    const id = crypto.randomBytes(16).toString('hex');
+    const token = crypto.randomBytes(24).toString('hex');
+    const vp = viewport(lim.resolution);
+
+    const b = await ensureBrowser();
+    const context = await b.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ ...vp, deviceScaleFactor: 1 });
+    await page.setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36');
+    await page.goto('https://duckduckgo.com/', { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+
+    const row = {
+      id, token_hash: sha256(token), user_id: user ? user.id : null, guest_id: guestId,
+      container_id: 'proc:' + id, network_name: 'paas', ip: '127.0.0.1',
+      resolution: lim.resolution, plan: planKey, created_at: now(), last_seen: now()
+    };
+    try { stmts.insertBrowserSession.run(row); } catch (e) {}
+
+    live.set(id, {
+      id, tokenHash: row.token_hash, userId: row.user_id, guestId: row.guest_id,
+      context, page, plan: planKey, resolution: lim.resolution,
+      createdAt: row.created_at, lastSeen: row.last_seen, busy: false
     });
-  });
-}
 
-// --- завершение и TTL ---
+    res.append('Set-Cookie',
+      `nexus_tok_${id}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${lim.sessionMinutes * 60}${config.secureCookies ? '; Secure' : ''}`);
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.json({
+      sessionId: id, plan: planKey, durationMin: lim.sessionMinutes,
+      provider: 'local', mode: 'screenshot', shellUrl: `/browser.html?sid=${id}`
+    });
+  } catch (e) {
+    console.error('[session-create]', e);
+    res.status(500).json({ error: 'Не удалось создать сессию: ' + e.message });
+  }
+});
+
+router.get('/api/session/:id', (req, res) => {
+  const s = live.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Сессия не найдена или завершена' });
+  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'Это не ваша сессия' });
+  touch(s);
+  const ttl = PLANS[s.plan].limits.sessionMinutes * 60000;
+  res.json({
+    sessionId: s.id, plan: s.plan, createdAt: s.createdAt,
+    expiresInSec: Math.max(0, Math.round((s.createdAt + ttl - now()) / 1000)),
+    url: s.page.url(), mode: 'screenshot'
+  });
+});
+
+router.get('/api/session/:id/screenshot', async (req, res) => {
+  const s = live.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'нет' });
+  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'не ваша' });
+  if (s.busy) return res.status(204).end();
+  s.busy = true;
+  touch(s);
+  try {
+    const buf = await s.page.screenshot({ type: 'jpeg', quality: +(req.query.q || 50), optimizeForSpeed: true });
+    const vp = s.page.viewport();
+    res.json({ image: buf.toString('base64'), url: s.page.url(), w: vp.width, h: vp.height });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { s.busy = false; }
+});
+
+router.post('/api/session/:id/input', async (req, res) => {
+  const s = live.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'нет' });
+  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'не ваша' });
+  touch(s);
+  const a = req.body || {}, p = s.page;
+  try {
+    if (a.action === 'click') await p.mouse.click(+a.x||0,+a.y||0,{button: a.button==='right'?'right':'left'});
+    else if (a.action === 'wheel') await p.mouse.wheel({deltaX:+a.delta_x||0,deltaY:+a.delta_y||0});
+    else if (a.action === 'type') await p.keyboard.type(String(a.text||'').slice(0,2000),{delay:6});
+    else if (a.action === 'key') {
+      const m=[]; if(a.ctrl)m.push('Control'); if(a.shift)m.push('Shift');
+      if(a.alt)m.push('Alt'); if(a.meta)m.push('Meta');
+      for(const x of m) await p.keyboard.down(x);
+      await p.keyboard.press(String(a.key||'Enter'));
+      for(const x of m.reverse()) await p.keyboard.up(x);
+    }
+    else if (a.action === 'navigate') {
+      let u=String(a.url||'').trim();
+      if(u){ if(!/^https?:\/\//i.test(u)) u='https://'+u; await p.goto(u,{waitUntil:'domcontentloaded',timeout:45000}); }
+    }
+    else if (a.action === 'back') await p.goBack({waitUntil:'domcontentloaded'}).catch(()=>{});
+    else if (a.action === 'forward') await p.goForward({waitUntil:'domcontentloaded'}).catch(()=>{});
+    else if (a.action === 'reload') await p.reload({waitUntil:'domcontentloaded'}).catch(()=>{});
+    else return res.status(400).json({ error: 'unknown' });
+    res.json({ ok: true, url: p.url() });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/api/session/:id/heartbeat', (req, res) => {
+  const s = live.get(req.params.id);
+  if (!s) return res.status(404).json({ ok: false });
+  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ ok: false });
+  touch(s);
+  res.json({ ok: true });
+});
+
 async function destroySession(id, reason) {
   const s = live.get(id);
   if (!s) return;
   live.delete(id);
-  stmts.deleteBrowserSession.run(id);
-  try {
-    await docker.getContainer(s.containerId).stop({ t: 5 });
-  } catch { /* контейнер уже удалён (AutoRemove) */ }
-  await removeSessionNetwork(s.networkName);
+  try { stmts.deleteBrowserSession.run(id); } catch (e) {}
+  try { await s.context.close(); } catch (e) {}
+  console.log('[session]', id, 'closed', reason||'');
 }
 
+router.delete('/api/session/:id', async (req, res) => {
+  const s = live.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'нет' });
+  if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'не ваша' });
+  await destroySession(s.id, 'owner');
+  res.append('Set-Cookie', `nexus_tok_${s.id}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+  res.json({ ok: true });
+});
+
 function startJanitor() {
-  // TTL по тарифу: максимальная длительность сессии
   setInterval(() => {
     for (const [id, s] of live) {
-      const limits = PLANS[s.plan].limits;
-      const ttlMs = limits.sessionMinutes * 60 * 1000;
-      const idleMs = (limits.idleMinutes || 30) * 60 * 1000;
-      if (now() - s.createdAt >= ttlMs) destroySession(id, `TTL (${s.plan})`);
-      else if (now() - s.lastSeen >= idleMs) destroySession(id, `idle timeout (${s.plan})`);
+      const l = PLANS[s.plan].limits;
+      if (now() - s.createdAt >= l.sessionMinutes * 60000) destroySession(id, 'TTL');
+      else if (now() - s.lastSeen >= (l.idleMinutes || 30) * 60000) destroySession(id, 'idle');
     }
   }, 30000).unref();
 }
 
-// --- reconcile при старте: подхватить живые контейнеры из SQLite ---
 async function reconcile() {
-  const rows = stmts.listAllBrowserSessions.all();
-  for (const row of rows) {
-    try {
-      // Старые версии использовали общую сеть. Закрываем такие сессии.
-      if (!row.network_name || row.network_name === config.networkName) {
-        try { await docker.getContainer(row.container_id).stop({ t: 3 }); } catch {}
-        stmts.deleteBrowserSession.run(row.id);
-        continue;
-      }
-      const network = docker.getNetwork(row.network_name);
-      await attachServerToNetwork(network);
-      await docker.getContainer(row.container_id).inspect();
-      live.set(row.id, {
-        tokenHash: row.token_hash, userId: row.user_id, guestId: row.guest_id,
-        containerId: row.container_id, networkName: row.network_name,
-        ip: row.ip, resolution: row.resolution, plan: row.plan,
-        createdAt: row.created_at, lastSeen: row.last_seen,
-      });
-    } catch {
-      try { await docker.getContainer(row.container_id).stop({ t: 3 }); } catch {}
-      stmts.deleteBrowserSession.run(row.id);
-      await removeSessionNetwork(row.network_name);
-    }
-  }
-  // Неизвестные контейнеры NEXUS завершаем и удаляем их отдельные сети.
-  try {
-    const list = await docker.listContainers({ all: false, filters: { label: ['nexus.session'] } });
-    const known = new Set(stmts.listAllBrowserSessions.all().map((r) => r.container_id));
-    for (const c of list) {
-      if (!known.has(c.Id)) {
-        await docker.getContainer(c.Id).stop({ t: 3 }).catch(() => {});
-        const labels = c.Labels || {};
-        if (labels['nexus.session']) {
-          await removeSessionNetwork(`${config.sessionNetworkPrefix}${labels['nexus.session']}`);
-        }
-      }
-    }
-    // Удаляем сети с меткой NEXUS, для которых больше нет записи в БД.
-    const networks = await docker.listNetworks({ filters: { label: ['nexus.session'] } });
-    const knownNetworks = new Set(stmts.listAllBrowserSessions.all().map((r) => r.network_name).filter(Boolean));
-    for (const n of networks) {
-      if (!knownNetworks.has(n.Name)) {
-        const sessionId = (n.Labels || {})['nexus.session'];
-        await removeSessionNetwork(n.Name || `${config.sessionNetworkPrefix}${sessionId}`);
-      }
-    }
-  } catch { /* Docker недоступен */ }
+  try { stmts.listAllBrowserSessions.all().forEach(r => { try { stmts.deleteBrowserSession.run(r.id); } catch (e) {} }); } catch (e) {}
 }
 
-module.exports = { router, attachWebSocket, startJanitor, reconcile, live, destroySession };
+module.exports = { router, live, destroySession, startJanitor, reconcile, attachWebSocket() {} };
