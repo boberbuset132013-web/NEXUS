@@ -41,6 +41,12 @@ body{overflow:hidden}
 
 .shell-vnc{flex:1;position:relative;min-height:0;background:#05070c;overflow:hidden}
 .shell-vnc canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070c;outline:none;touch-action:none}
+.shell-nav{display:flex;align-items:center;gap:6px;padding:7px 12px;background:#101521;border-bottom:1px solid var(--border,rgba(255,255,255,.08));flex:none}
+.shell-nav input{flex:1;min-width:0;height:34px;padding:0 12px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:9px;background:#080c14;color:var(--text,#e8ecf5);font:12px var(--fm,monospace);outline:none}
+.shell-nav input:focus{border-color:#4f7cff}
+.shell-nav button{height:34px;min-width:36px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:8px;background:#171e2d;color:#c7d2ea;cursor:pointer}
+.shell-nav button:hover{background:#24314c}
+@media(max-width:640px){.shell-nav{padding:6px 8px}.shell-nav input{font-size:11px}}
 
 /* ---- оверлей состояний ---- */
 .vnc-overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:24px;
@@ -153,6 +159,13 @@ body{overflow:hidden}
       </button>
     </div>
   </div>
+
+  <form class="shell-nav" id="address-form" autocomplete="off">
+    <button id="btn-back" type="button" aria-label="Назад" title="Назад">←</button>
+    <button id="btn-forward" type="button" aria-label="Вперёд" title="Вперёд">→</button>
+    <button id="btn-page-reload" type="button" aria-label="Обновить" title="Обновить">↻</button>
+    <input id="address-input" type="text" inputmode="url" spellcheck="false" placeholder="Введите адрес сайта и нажмите Enter">
+  </form>
 
   <div class="shell-vnc" id="vnc-wrap">
     <canvas id="vnc-frame" aria-label="Экран удалённого Chromium" tabindex="0"></canvas>
