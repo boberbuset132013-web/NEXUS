@@ -1,23 +1,27 @@
-/* NEXUS — проводка лендинга.
-   Два режима: LIVE (есть Node-узел) и DEMO (статика без бэкенда).
-   Режим определяется один раз при старте; ни одна кнопка не остаётся мёртвой.
-   Совместимо с sessions.js (провайдеры A+C): POST /api/session → { shellUrl, mode, provider }. */
+/* NEXUS — полная проводка лендинга.
+   Работает в двух режимах: LIVE (бэкенд отвечает) и DEMO (только статика).
+   Интегрируется с common.js (window.NEXUS) если тот загружен.
+   Совместимо с sessions.js v4 (оркестратор A+C). */
 (function () {
 'use strict';
 if (window.__NEXUS_APP__) return;
 window.__NEXUS_APP__ = true;
 
+/* ---------- localStorage ключи для demo-режима ---------- */
 var LS_PLAN = 'nexus-demo-plan';
 var LS_PURCHASES = 'nexus-purchases';
 var LS_ME = 'nx_me';
-var LS_TOKEN = 'nx_token';
 
 var PLAN_NAMES = { free: 'Free', pro: 'Pro', proplus: 'Plus' };
 var PLAN_PRICES = { free: 0, pro: 200, proplus: 399 };
 
+/* ---------- утилиты ---------- */
 function ready(fn) {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
-  else fn();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fn, { once: true });
+  } else {
+    fn();
+  }
 }
 function loadScript(src) {
   return new Promise(function (resolve, reject) {
@@ -28,16 +32,26 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
-function lsGet(k, fb) { try { var v = localStorage.getItem(k); return v === null ? fb : JSON.parse(v); } catch (e) { return fb; } }
-function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-function rid(p) { return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function lsGet(k, fb) {
+  try {
+    var v = localStorage.getItem(k);
+    return v === null ? fb : JSON.parse(v);
+  } catch (e) { return fb; }
+}
+function lsSet(k, v) {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+}
+function rid(p) {
+  return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
 
+/* ---------- инициализация ---------- */
 ready(async function () {
   var $ = function (id) { return document.getElementById(id); };
   var heroActions = document.querySelector('.hero-actions');
   var plansGrid = $('plans-grid');
 
-  /* ---------- плашки статуса из дизайн-системы ---------- */
+  /* ---------- плашки статуса ---------- */
   function makeNotice(id) {
     var el = document.createElement('div');
     el.className = 'notice hidden';
@@ -47,18 +61,29 @@ ready(async function () {
     return el;
   }
   var actionNotice = null, planNotice = null;
-  if (heroActions) { actionNotice = makeNotice('nexus-action-status'); heroActions.insertAdjacentElement('afterend', actionNotice); }
-  if (plansGrid) { planNotice = makeNotice('nexus-plan-status'); plansGrid.insertAdjacentElement('afterend', planNotice); }
+  if (heroActions) {
+    actionNotice = makeNotice('nexus-action-status');
+    heroActions.insertAdjacentElement('afterend', actionNotice);
+  }
+  if (plansGrid) {
+    planNotice = makeNotice('nexus-plan-status');
+    plansGrid.insertAdjacentElement('afterend', planNotice);
+  }
 
   function say(el, text, isWarn) {
     if (!el) return;
-    if (!text) { el.textContent = ''; el.classList.add('hidden'); el.classList.remove('notice-warn'); return; }
+    if (!text) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      el.classList.remove('notice-warn');
+      return;
+    }
     el.textContent = text;
     el.classList.toggle('notice-warn', !!isWarn);
     el.classList.remove('hidden');
   }
 
-  /* ---------- занятость кнопки: спиннер, разметка .btn-in цела ---------- */
+  /* ---------- занятость кнопки ---------- */
   function setBusy(btn, on) {
     if (!btn) return;
     btn.classList.toggle('loading', !!on);
@@ -69,7 +94,7 @@ ready(async function () {
     return btn ? (btn.querySelector('.btn-in') || btn) : null;
   }
 
-  /* ---------- режим: LIVE или DEMO ---------- */
+  /* ---------- определение режима LIVE/DEMO ---------- */
   var N = null, LIVE = false;
   try {
     if (!window.NEXUS) await loadScript('/js/common.js');
@@ -83,6 +108,7 @@ ready(async function () {
     } catch (e) { LIVE = false; }
   }
 
+  /* ---------- текущий тариф ---------- */
   function currentPlan() {
     var me = N && N.state && N.state.me;
     if (LIVE && me && me.plan) return me.plan;
@@ -93,7 +119,7 @@ ready(async function () {
     return (me && me.user) || null;
   }
 
-  /* ---------- метка текущего тарифа + подписи кнопок ---------- */
+  /* ---------- отметка текущего тарифа в карточках ---------- */
   function markCurrentPlan() {
     if (!plansGrid) return;
     plansGrid.querySelectorAll('.plan-current-tag').forEach(function (t) { t.remove(); });
@@ -119,7 +145,7 @@ ready(async function () {
     });
   }
 
-  /* ---------- шапка: аватар или «Войти» ---------- */
+  /* ---------- шапка: аватар или "Войти" ---------- */
   function syncAccountLink() {
     var slot = $('nav-right');
     if (!slot) return;
@@ -138,7 +164,6 @@ ready(async function () {
       if (b) b.addEventListener('click', N.openLoginModal);
       return;
     }
-    // DEMO: гость, аватар ведёт в кабинет
     var av = $('user-avatar');
     if (!av) {
       slot.innerHTML = '<a class="avatar" href="/account.html" id="user-avatar" aria-label="Личный кабинет" title="Гость"><span>N</span></a>';
@@ -150,13 +175,13 @@ ready(async function () {
 
   async function refreshAccount() {
     if (LIVE && N && N.loadMe) {
-      try { await N.loadMe(true); } catch (e) { /* остаёмся гостем */ }
+      try { await N.loadMe(true); } catch (e) {}
     }
     syncAccountLink();
     markCurrentPlan();
   }
 
-  /* ---------- тарифы с сервера: цены и доступность оплаты ---------- */
+  /* ---------- получение тарифов с сервера ---------- */
   async function applyServerPlans() {
     if (!LIVE || !plansGrid) return;
     try {
@@ -192,7 +217,7 @@ ready(async function () {
         }
       });
       markCurrentPlan();
-    } catch (e) { /* сервер не отдал тарифы — оставляем разметку как есть */ }
+    } catch (e) {}
   }
 
   /* ---------- запуск браузера ---------- */
@@ -208,13 +233,15 @@ ready(async function () {
 
     setBusy(button, true);
     say(actionNotice, 'Создаю изолированную сессию Chromium… Первый запуск может занять до двух минут.');
+
     try {
       var session = await N.api('/api/session', { method: 'POST', body: '{}' });
       var dest = session && (session.shellUrl || session.url);
       if (!dest) throw new Error('Сервер не вернул адрес браузерной сессии.');
-      var how = session.provider === 'local' ? 'свой Chromium' : 'управляемый браузер';
-      say(actionNotice, 'Сессия готова (' + how + '). Перенаправляю…');
-      location.assign(dest);
+      var how = session.provider === 'local' ? 'свой Chromium' : session.provider;
+      var mode = session.mode === 'live' ? 'live-поток' : 'screenshot-режим';
+      say(actionNotice, 'Сессия готова (' + how + ', ' + mode + '). Перенаправляю…');
+      setTimeout(function () { location.assign(dest); }, 600);
     } catch (err) {
       var msg = err && err.message ? err.message : 'неизвестная ошибка';
       if (/429|лимит/i.test(msg)) {
@@ -261,7 +288,7 @@ ready(async function () {
     if (!user) {
       setBusy(button, false);
       say(planNotice, 'Войдите, чтобы привязать тариф к аккаунту.');
-      N.openLoginModal();
+      if (N.openLoginModal) N.openLoginModal();
       return;
     }
 
@@ -279,7 +306,7 @@ ready(async function () {
     }
   }
 
-  /* ---------- привязки ---------- */
+  /* ---------- привязки кнопок ---------- */
   ['btn-start-browser', 'btn-cta-start'].forEach(function (id) {
     var b = $(id);
     if (b) b.addEventListener('click', function () { startBrowser(b); });
@@ -301,7 +328,7 @@ ready(async function () {
   /* ---------- синхронизация: OAuth, другая вкладка, возврат фокуса ---------- */
   window.addEventListener('focus', refreshAccount);
   window.addEventListener('storage', function (e) {
-    if (e.key === LS_PLAN || e.key === LS_ME || e.key === LS_TOKEN) refreshAccount();
+    if (e.key === LS_PLAN || e.key === LS_ME) refreshAccount();
   });
   if (N && N.on) N.on(function () { refreshAccount(); });
 
