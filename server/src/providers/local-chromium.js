@@ -3,15 +3,14 @@
    Каждая сессия = отдельный BrowserContext в одном процессе Chromium.
    Изоляция процессная: cookies/storage изолированы, но PID общий. */
 const puppeteer = require('puppeteer-core');
-const fs = require('fs');
-const chromium = process.env.CHROME_PATH ? null : require('@sparticuz/chromium');
+const chromium = require('@sparticuz/chromium');
 const os = require('os');
 
 let browser = null;
 
 // Флаги Chromium для максимальной производительности рендеринга
 const CHROMIUM_ARGS = [
-  ...(chromium ? chromium.args : []),
+  ...chromium.args,
   '--no-sandbox',
   '--disable-dev-shm-usage',
   '--disable-gpu',
@@ -67,7 +66,6 @@ setInterval(() => {
 async function ensure() {
   if (browser && browser.connected) return browser;
   const exe = process.env.CHROME_PATH || await chromium.executablePath();
-  if (!fs.existsSync(exe)) throw new Error('Chromium не найден: ' + exe + '. Укажите CHROME_PATH с путём к chrome.exe.');
   browser = await puppeteer.launch({
     executablePath: exe,
     headless: 'new',
@@ -117,47 +115,6 @@ async function createSession(resolution = '1280x800') {
   }).catch(() => {});
 
   return { context, page, cdp, vp };
-}
-
-
-async function sendInput(handle, action) {
-  const p = handle.page;
-  if (!p || p.isClosed()) throw new Error('Страница браузера уже закрыта');
-  if (action.action === 'click') {
-    await p.mouse.click(+action.x || 0, +action.y || 0, {
-      button: action.button === 'right' ? 'right' : 'left'
-    });
-  } else if (action.action === 'wheel') {
-    await p.mouse.wheel({ deltaX: +action.delta_x || 0, deltaY: +action.delta_y || 0 });
-  } else if (action.action === 'type') {
-    await p.keyboard.type(String(action.text || '').slice(0, 2000), { delay: 4 });
-  } else if (action.action === 'key') {
-    const mods = [];
-    if (action.ctrl) mods.push('Control');
-    if (action.shift) mods.push('Shift');
-    if (action.alt) mods.push('Alt');
-    if (action.meta) mods.push('Meta');
-    for (const m of mods) await p.keyboard.down(m);
-    try { await p.keyboard.press(String(action.key || 'Enter')); }
-    finally { for (const m of mods.reverse()) await p.keyboard.up(m); }
-  } else if (action.action === 'navigate') {
-    let u = String(action.url || '').trim();
-    if (u) {
-      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-      const parsed = new URL(u);
-      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Разрешены только HTTP и HTTPS адреса');
-      await p.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    }
-  } else if (action.action === 'back') {
-    await p.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  } else if (action.action === 'forward') {
-    await p.goForward({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  } else if (action.action === 'reload') {
-    await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  } else {
-    throw new Error('Неизвестное действие браузера');
-  }
-  return p.url();
 }
 
 async function startStream(handle, onFrame) {
@@ -212,8 +169,46 @@ async function startStream(handle, onFrame) {
       clearInterval(tuneTimer);
       try { await cdp.send('Page.stopScreencast'); await cdp.detach(); } catch (e) {}
     },
-    sendInput: (action) => sendInput(handle, action)
+    sendInput: async (action) => {
+      const p = handle.page;
+      try {
+        if (action.action === 'click') {
+          await p.mouse.click(+action.x || 0, +action.y || 0, {
+            button: action.button === 'right' ? 'right' : 'left'
+          });
+        } else if (action.action === 'wheel') {
+          await p.mouse.wheel({ deltaX: +action.delta_x || 0, deltaY: +action.delta_y || 0 });
+        } else if (action.action === 'type') {
+          await p.keyboard.type(String(action.text || '').slice(0, 2000), { delay: 4 });
+        } else if (action.action === 'key') {
+          const mods = [];
+          if (action.ctrl) mods.push('Control');
+          if (action.shift) mods.push('Shift');
+          if (action.alt) mods.push('Alt');
+          if (action.meta) mods.push('Meta');
+          for (const m of mods) await p.keyboard.down(m);
+          await p.keyboard.press(String(action.key || 'Enter'));
+          for (const m of mods.reverse()) await p.keyboard.up(m);
+        } else if (action.action === 'navigate') {
+          let u = String(action.url || '').trim();
+          if (u) {
+            if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+            await p.goto(u, { waitUntil: 'domcontentloaded', timeout: 30000 });
+          }
+        } else if (action.action === 'back') {
+          await p.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        } else if (action.action === 'forward') {
+          await p.goForward({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        } else if (action.action === 'reload') {
+          await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        }
+        return p.url();
+      } catch (e) {
+        console.error('[input]', e.message);
+        throw e;
+      }
+    }
   };
 }
 
-module.exports = { createSession, startStream, sendInput, getAdaptiveParams, metrics };
+module.exports = { createSession, startStream, getAdaptiveParams, metrics };

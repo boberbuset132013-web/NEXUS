@@ -6,16 +6,16 @@
  *   db.js        — SQLite (пользователи, подписки, покупки, сессии)
  *   auth.js      — OAuth Google/GitHub, сессии аккаунтов, /api/me
  *   billing.js   — подписки (платёжный провайдер пока не подключён)
- *   sessions.js  — браузерные сессии на локальном Chromium
+ *   sessions.js  — браузерные сессии Docker + HTTP/WS прокси KasmVNC
  *   plans.js     — тарифы Free/Pro/Pro+
  *
- * Запуск: Node.js + установленный Chrome/Chromium. Cloudflare Worker сам по себе
- * не может запускать локальные процессы браузера.
+ * Запуск НЕ на Cloudflare Workers: нужен Node.js + Docker (Worker не умеет
+ * поднимать контейнеры и держать WebSocket-прокси до Docker). Честная схема:
+ *   Cloudflare (DNS + Tunnel, бесплатно) -> этот сервер на вашей машине/VPS.
  */
 const path = require('path');
 const http = require('http');
 const express = require('express');
-const cookieParser = require('cookie-parser');
 const config = require('./config');
 const auth = require('./auth');
 const billing = require('./billing');
@@ -25,8 +25,7 @@ const { PLANS, PLAN_KEYS } = require('./plans');
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // за Cloudflare Tunnel реальный IP в X-Forwarded-For
-app.use(express.json({ limit: '1mb' }));
-app.use(cookieParser());
+app.use(express.json());
 
 // --- Базовые заголовки безопасности (страницы NEXUS; /s/ добавляет своё) ---
 app.use((req, res, next) => {
@@ -81,7 +80,7 @@ sessions.attachWebSocket(server);
 (async () => {
   await sessions.reconcile();
   sessions.startJanitor();
-  server.listen(config.port, config.host, () => {
+  server.listen(config.port, config.bindHost, () => {
     console.log(`NEXUS server: http://0.0.0.0:${config.port}`);
     console.log(`образ браузера: ${config.browserImage}, сеть: ${config.networkName}`);
     console.log(`OAuth: google=${Boolean(config.googleClientId)} github=${Boolean(config.githubClientId)}, демо-покупки: ${config.demoPurchases}`);
