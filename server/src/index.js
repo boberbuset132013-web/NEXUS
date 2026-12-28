@@ -1,88 +1,184 @@
 'use strict';
-/*
- * NEXUS Server — точка входа (прототип с аккаунтами и тарифами).
- * Компоненты:
- *   config.js    — окружение
- *   db.js        — SQLite (пользователи, подписки, покупки, сессии)
- *   auth.js      — OAuth Google/GitHub, сессии аккаунтов, /api/me
- *   billing.js   — подписки (платёжный провайдер пока не подключён)
- *   sessions.js  — браузерные сессии Docker + HTTP/WS прокси KasmVNC
- *   plans.js     — тарифы Free/Pro/Pro+
- *
- * Запуск НЕ на Cloudflare Workers: нужен Node.js + Docker (Worker не умеет
- * поднимать контейнеры и держать WebSocket-прокси до Docker). Честная схема:
- *   Cloudflare (DNS + Tunnel, бесплатно) -> этот сервер на вашей машине/VPS.
- */
-const path = require('path');
-const http = require('http');
 const express = require('express');
-const config = require('./config');
-const auth = require('./auth');
-const billing = require('./billing');
-const sessions = require('./sessions');
-const { PLANS, PLAN_KEYS } = require('./plans');
+const cookieParser = require('cookie-parser');
+const puppeteer = require('puppeteer-core');
+const chromium = require('@sparticuz/chromium');
+const crypto = require('crypto');
 
 const app = express();
-app.disable('x-powered-by');
-app.set('trust proxy', 1); // за Cloudflare Tunnel реальный IP в X-Forwarded-For
 app.use(express.json());
+app.use(cookieParser());
 
-// --- Базовые заголовки безопасности (страницы NEXUS; /s/ добавляет своё) ---
-app.use((req, res, next) => {
-  res.setHeader('x-content-type-options', 'nosniff');
-  res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
-  res.setHeader('x-frame-options', 'SAMEORIGIN');
+const TOKEN = process.env.BROWSER_NODE_TOKEN;
+const sessions = new Map();
+
+// Защита от несанкционированного доступа
+function auth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const provided = authHeader.replace('Bearer ', '');
+  if (!TOKEN || provided !== TOKEN) {
+    return res.status(403).json({ error: 'Доступ запрещен' });
+  }
   next();
+}
+
+// Один процесс Chromium на весь сервер (экономит RAM)
+let browserPromise = null;
+async function getBrowser() {
+  if (browserPromise) return browserPromise;
+  browserPromise = (async () => {
+    return puppeteer.launch({
+      executablePath: await chromium.executablePath(),
+      headless: 'new',
+      args: [
+        ...chromium.args,
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--mute-audio',
+        '--lang=en-US',
+        '--timezone=UTC'
+      ],
+      protocolTimeout: 60000
+    });
+  })();
+  return browserPromise;
+}
+
+// Создание новой вкладки (сессии) — БЕЗЛИМИТ
+app.post('/node/sessions', auth, async (req, res) => {
+  try {
+    const browser = await getBrowser();
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.goto('https://duckduckgo.com', { 
+      waitUntil: 'domcontentloaded', 
+      timeout: 30000 
+    }).catch(() => {});
+    
+    const sessionId = crypto.randomBytes(6).toString('hex');
+    sessions.set(sessionId, { 
+      context, 
+      page, 
+      lastSeen: Date.now(),
+      createdAt: Date.now()
+    });
+    
+    console.log(`[session] created ${sessionId}, total: ${sessions.size}`);
+    res.json({ sessionId });
+  } catch (e) {
+    console.error('[create]', e);
+    res.status(500).json({ error: 'Не удалось запустить Chromium: ' + e.message });
+  }
 });
 
-// --- лог ---
-app.use((req, res, next) => {
-  res.on('finish', () => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
-      console.log(new Date().toISOString(), req.method, req.path, res.statusCode);
+// Статус сессии
+app.get('/node/sessions/:id', auth, (req, res) => {
+  const s = sessions.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Сессия не найдена' });
+  s.lastSeen = Date.now();
+  res.json({ url: s.page.url() });
+});
+
+// Скриншот (отправляем кадр на фронтенд)
+app.get('/node/sessions/:id/screenshot', auth, async (req, res) => {
+  const s = sessions.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Сессия не найдена' });
+  s.lastSeen = Date.now();
+  try {
+    const buf = await s.page.screenshot({ 
+      type: 'jpeg', 
+      quality: 50, 
+      optimizeForSpeed: true 
+    });
+    res.json({ image: buf.toString('base64'), url: s.page.url() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Ввод (клики, скролл, клавиатура)
+app.post('/node/sessions/:id/input', auth, async (req, res) => {
+  const s = sessions.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Сессия не найдена' });
+  s.lastSeen = Date.now();
+  
+  const { action, x, y, text, key, url, button, delta_x, delta_y, ctrl, shift, alt, meta } = req.body;
+  const p = s.page;
+  
+  try {
+    if (action === 'click') {
+      await p.mouse.click(+x||0, +y||0, { 
+        button: button === 'right' ? 'right' : 'left' 
+      });
     }
-  });
-  next();
+    else if (action === 'wheel') {
+      await p.mouse.wheel({ deltaX: +delta_x||0, deltaY: +delta_y||0 });
+    }
+    else if (action === 'type') {
+      await p.keyboard.type(String(text||''), { delay: 5 });
+    }
+    else if (action === 'key') {
+      const mods = [];
+      if (ctrl) mods.push('Control');
+      if (shift) mods.push('Shift');
+      if (alt) mods.push('Alt');
+      if (meta) mods.push('Meta');
+      for (const m of mods) await p.keyboard.down(m);
+      await p.keyboard.press(String(key||'Enter'));
+      for (const m of mods.reverse()) await p.keyboard.up(m);
+    }
+    else if (action === 'navigate') {
+      let u = String(url||'').trim();
+      if (u) { 
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u; 
+        await p.goto(u, { waitUntil: 'domcontentloaded', timeout: 30000 }); 
+      }
+    }
+    res.json({ ok: true, url: p.url() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
-// --- идентичность на всех маршрутах ---
-app.use(auth.attachIdentity);
+// Завершение сессии
+app.delete('/node/sessions/:id', auth, async (req, res) => {
+  const s = sessions.get(req.params.id);
+  if (s) {
+    sessions.delete(req.params.id);
+    try { await s.context.close(); } catch(e){}
+    console.log(`[session] closed ${req.params.id}, remaining: ${sessions.size}`);
+  }
+  res.json({ ok: true });
+});
 
-// --- статика ---
-app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
+// Уборщик: закрывает вкладки которые не трогали 2 часа (безлимит по времени!)
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, s] of sessions) {
+    if (now - s.lastSeen > 2 * 60 * 60 * 1000) { // 2 часа бездействия
+      sessions.delete(id);
+      s.context.close().catch(()=>{});
+      console.log(`[janitor] closed idle session ${id}`);
+    }
+  }
+}, 60000);
 
-// --- API и маршруты ---
+// Health check
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, browserSessions: sessions.live.size, uptimeSec: Math.round(process.uptime()) });
-});
-app.get('/api/plans', (req, res) => {
-  res.json({
-    plans: PLAN_KEYS.map((k) => ({
-      key: PLANS[k].key, name: PLANS[k].name, priceRub: PLANS[k].priceRub,
-      features: PLANS[k].features, adFree: PLANS[k].adFree, limits: PLANS[k].limits,
-    })),
-    billingDemo: config.demoPurchases,
+  res.json({ 
+    ok: true, 
+    service: 'NEXUS Browser Node',
+    sessions: sessions.size,
+    uptime: process.uptime()
   });
 });
 
-app.use(auth.router);   // /auth/*, /api/me
-app.use(billing);       // /api/billing/*
-app.use(sessions.router); // /api/session*, /s/:id/*
-
-// --- 404 для API ---
-app.use('/api', (req, res) => res.status(404).json({ error: 'Маршрут не найден' }));
-
-// --- http-сервер + WebSocket-прокси ---
-const server = http.createServer(app);
-sessions.attachWebSocket(server);
-
-// --- запуск ---
-(async () => {
-  await sessions.reconcile();
-  sessions.startJanitor();
-  server.listen(config.port, config.bindHost, () => {
-    console.log(`NEXUS server: http://0.0.0.0:${config.port}`);
-    console.log(`образ браузера: ${config.browserImage}, сеть: ${config.networkName}`);
-    console.log(`OAuth: google=${Boolean(config.googleClientId)} github=${Boolean(config.githubClientId)}, демо-покупки: ${config.demoPurchases}`);
-  });
-})();
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => {
+  console.log(`[NEXUS Node] Browser node listening on ${PORT}`);
+  console.log(`[NEXUS Node] Token protection: ${TOKEN ? 'enabled' : 'DISABLED'}`);
+});
