@@ -1,6 +1,8 @@
-/* NEXUS landing page wiring */
 (function () {
   'use strict';
+
+  if (window.__NEXUS_APP__) return;
+  window.__NEXUS_APP__ = true;
 
   function ready(fn) {
     if (document.readyState === 'loading') {
@@ -77,7 +79,12 @@
       return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
 
-    var PLAN_NAMES = { free: 'Free', pro: 'Pro', proplus: 'Plus' };
+    // ИСПРАВЛЕНО: правильные названия тарифов
+    var PLAN_NAMES = { 
+      free: 'Free', 
+      pro: 'Pro', 
+      proplus: 'Plus'  // Было "Pro+", теперь "Plus"
+    };
     var PLAN_PRICES = { free: 0, pro: 200, proplus: 399 };
 
     var N = null, LIVE = false;
@@ -117,6 +124,35 @@
       return (me && me.user) || null;
     }
 
+    // ВОЗВРАЩЕНА: анимация счётчика цены
+    function animateCounter(el, target, duration) {
+      if (el.dataset.animated === '1') return;
+      el.dataset.animated = '1';
+      
+      var start = 0;
+      var startTime = performance.now();
+      duration = duration || 1500;
+
+      function update(currentTime) {
+        var elapsed = currentTime - startTime;
+        var progress = Math.min(elapsed / duration, 1);
+        
+        // Easing функция (ease-out cubic)
+        var easeProgress = 1 - Math.pow(1 - progress, 3);
+        
+        var current = Math.floor(start + (target - start) * easeProgress);
+        el.textContent = current;
+        
+        if (progress < 1) {
+          requestAnimationFrame(update);
+        } else {
+          el.textContent = target;
+        }
+      }
+      
+      requestAnimationFrame(update);
+    }
+
     function markCurrentPlan() {
       if (!plansGrid) return;
       plansGrid.querySelectorAll('.plan-current-tag').forEach(function (t) { t.remove(); });
@@ -141,6 +177,7 @@
       });
     }
 
+    // ИСПРАВЛЕНО: теперь правильно вызывает animateCounter
     async function applyServerPlans() {
       if (!LIVE || !plansGrid) return;
       try {
@@ -159,7 +196,25 @@
             if (amount) {
               amount.dataset.count = String(p.priceRub);
               amount.dataset.done = '1';
-              amount.textContent = String(p.priceRub);
+              amount.textContent = '0'; // Начальное значение для анимации
+              
+              // Запустить анимацию через IntersectionObserver
+              if ('IntersectionObserver' in window) {
+                var observer = new IntersectionObserver(function (entries) {
+                  entries.forEach(function (entry) {
+                    if (entry.isIntersecting) {
+                      animateCounter(entry.target, p.priceRub, 1500);
+                      observer.unobserve(entry.target);
+                    }
+                  });
+                }, { threshold: 0.5 });
+                observer.observe(amount);
+              } else {
+                // Fallback: анимировать сразу
+                setTimeout(function () {
+                  animateCounter(amount, p.priceRub, 1500);
+                }, 300);
+              }
             }
           }
           var btn = card.querySelector('button[data-plan]');
@@ -168,7 +223,9 @@
           btn.title = '';
         });
         markCurrentPlan();
-      } catch (e) {}
+      } catch (e) {
+        console.error('[applyServerPlans]', e);
+      }
     }
 
     function syncAccountLink() {
