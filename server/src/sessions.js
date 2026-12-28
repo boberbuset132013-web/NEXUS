@@ -1,25 +1,46 @@
 'use strict';
 const crypto = require('crypto');
 const express = require('express');
+const puppeteer = require('puppeteer-core');
+const chromium = require('@sparticuz/chromium');
 const { stmts, now } = require('./db');
 const { PLANS } = require('./plans');
 const { rateLimit } = require('./ratelimit');
 const config = require('./config');
-const local = require('./providers/local-chromium');
-const { steel, browserbase } = require('./providers/hosted');
 
 const router = express.Router();
 const live = new Map();
-const ORDER = (process.env.SESSION_PROVIDER || 'auto').toLowerCase();
+let browser = null;
+let launching = null;
 
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
 
-function chain() {
-  const hosted = [steel, browserbase].filter((p) => p.available());
-  const mine = [local];
-  if (ORDER === 'local') return [...mine, ...hosted];
-  if (ORDER === 'hosted') return [...hosted, ...mine];
-  return [...hosted, ...mine];
+async function ensureBrowser() {
+  if (browser && browser.connected) return browser;
+  if (launching) return launching;
+  launching = (async () => {
+    const exe = process.env.CHROME_PATH || await chromium.executablePath();
+    browser = await puppeteer.launch({
+      executablePath: exe,
+      headless: 'new',
+      args: [
+        ...chromium.args,
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--mute-audio',
+        '--lang=en-US',
+        '--timezone=UTC'
+      ],
+      protocolTimeout: 60000
+    });
+    browser.on('disconnected', () => {
+      browser = null;
+      for (const [id] of live) destroySession(id, 'браузер упал');
+    });
+    return browser;
+  })();
+  return launching;
 }
 
 function ownerOf(req) {
@@ -35,77 +56,53 @@ function hasAccess(req, s, id) {
   const tok = (req.cookies || {})['nexus_tok_' + id];
   return Boolean(tok) && sha256(tok) === s.tokenHash;
 }
-function touch(s) { s.lastSeen = now(); try { stmts.touchBrowserSession.run(s.lastSeen, s.id); } catch (e) {} }
+function touch(s) {
+  s.lastSeen = now();
+  try { stmts.touchBrowserSession.run(s.lastSeen, s.id); } catch (e) {}
+}
 
 router.post('/api/session', rateLimit({
-  windowMs: 60000, max: config.sessionRateLimit || 5, keyFn: (r) => r.ip || 'u'
+  windowMs: 60000, max: 5, keyFn: (r) => r.ip || 'u'
 }), async (req, res) => {
   try {
     const { user, guestId } = ownerOf(req);
     const sub = user ? stmts.getSubscription.get(user.id) : null;
-    const planKey = sub && sub.status === 'active' && (!sub.expires_at || sub.expires_at > now()) && PLANS[sub.plan] ? sub.plan : 'free';
+    const planKey = sub && sub.status === 'active' ? sub.plan : 'free';
     const plan = PLANS[planKey];
     const lim = plan.limits;
 
     const owned = [...live.values()].filter(s => user ? s.userId === user.id : s.guestId === guestId);
     if (owned.length >= lim.maxSessions) {
-      return res.status(429).json({ error: `Лимит тарифа ${plan.name}: ${lim.maxSessions} сессий. Завершите текущую.` });
-    }
-
-    const providers = chain();
-    if (!providers.length) {
-      return res.status(503).json({ error: 'Нет доступного браузерного узла.' });
+      return res.status(429).json({ error: `Лимит: ${lim.maxSessions} сессий.` });
     }
 
     const id = crypto.randomBytes(16).toString('hex');
     const token = crypto.randomBytes(24).toString('hex');
-    const errors = [];
 
-    for (const p of providers) {
-      const used = [...live.values()].filter(s => s.provider === p.key).length;
-      if (p.capacity && used >= p.capacity()) { errors.push(p.key + ': слоты заняты'); continue; }
-      try {
-        let made;
-        if (p.mode === 'live') {
-          made = await p.create({ minutes: lim.sessionMinutes, resolution: lim.resolution });
-        } else {
-          const handle = await local.createSession(lim.resolution);
-          made = { handle, provider: 'local', mode: 'screenshot' };
-        }
+    const b = await ensureBrowser();
+    const context = await b.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.goto('https://duckduckgo.com/', { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
 
-        const row = {
-          id, token_hash: sha256(token), user_id: user ? user.id : null, guest_id: guestId,
-          container_id: p.key + ':' + (made.remoteId || id),
-          network_name: 'paas', ip: '127.0.0.1',
-          resolution: lim.resolution, plan: planKey, created_at: now(), last_seen: now()
-        };
-        try { stmts.insertBrowserSession.run(row); } catch (e) {}
+    const row = {
+      id, token_hash: sha256(token), user_id: user ? user.id : null, guest_id: guestId,
+      container_id: 'local:' + id, network_name: 'paas', ip: '127.0.0.1',
+      resolution: lim.resolution, plan: planKey, created_at: now(), last_seen: now()
+    };
+    try { stmts.insertBrowserSession.run(row); } catch (e) {}
 
-        live.set(id, {
-          id, tokenHash: row.token_hash, userId: row.user_id, guestId: row.guest_id,
-          provider: p.key, mode: p.mode || 'screenshot', handle: made.handle || null,
-          remoteId: made.remoteId || null, viewerUrl: made.viewerUrl || null,
-          plan: planKey, resolution: lim.resolution,
-          createdAt: row.created_at, lastSeen: row.last_seen, busy: false
-        });
+    live.set(id, {
+      id, tokenHash: row.token_hash, userId: row.user_id, guestId: row.guest_id,
+      context, page, plan: planKey, createdAt: row.created_at, lastSeen: row.last_seen
+    });
 
-        res.append('Set-Cookie',
-          `nexus_tok_${id}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${lim.sessionMinutes * 60}${config.secureCookies ? '; Secure' : ''}`);
-        res.setHeader('Referrer-Policy', 'no-referrer');
-        return res.json({
-          sessionId: id, plan: planKey, durationMin: lim.sessionMinutes,
-          provider: p.key, mode: p.mode || 'screenshot', shellUrl: `/browser.html?sid=${id}`
-        });
-      } catch (e) {
-        errors.push(p.key + ': ' + e.message);
-        if (!e.quota && p.mode === 'live') continue;
-      }
-    }
-
-    res.status(503).json({ error: 'Не удалось создать сессию. ' + errors.join(' · ') });
+    res.append('Set-Cookie',
+      `nexus_tok_${id}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${lim.sessionMinutes * 60}`);
+    res.json({ sessionId: id, shellUrl: `/browser.html?sid=${id}` });
   } catch (e) {
     console.error('[session-create]', e);
-    res.status(500).json({ error: 'Не удалось создать сессию: ' + e.message });
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -115,46 +112,45 @@ router.get('/api/session/:id', (req, res) => {
   if (!hasAccess(req, s, req.params.id)) return res.status(403).json({ error: 'не ваша' });
   touch(s);
   const ttl = PLANS[s.plan].limits.sessionMinutes * 60000;
-  const payload = {
-    sessionId: s.id, plan: s.plan, mode: s.mode, provider: s.provider,
-    createdAt: s.createdAt, resolution: s.resolution,
-    expiresInSec: Math.max(0, Math.round((s.createdAt + ttl - now()) / 1000))
-  };
-  if (s.mode === 'live') payload.viewerUrl = s.viewerUrl;
-  else if (s.handle && s.handle.page) payload.url = s.handle.page.url();
-  res.json(payload);
+  res.json({
+    sessionId: s.id, plan: s.plan,
+    expiresInSec: Math.max(0, Math.round((s.createdAt + ttl - now()) / 1000)),
+    url: s.page.url()
+  });
 });
 
 router.get('/api/session/:id/screenshot', async (req, res) => {
   const s = live.get(req.params.id);
   if (!s || !hasAccess(req, s, req.params.id)) return res.status(404).json({ error: 'нет' });
-  if (s.mode !== 'screenshot') return res.status(409).json({ error: 'live mode' });
-  if (s.busy) return res.status(204).end();
-  s.busy = true;
+  touch(s);
   try {
-    const buf = await s.handle.page.screenshot({ type: 'jpeg', quality: +(req.query.q || 50), optimizeForSpeed: true });
-    const vp = s.handle.page.viewport();
-    res.json({ image: buf.toString('base64'), url: s.handle.page.url(), w: vp.width, h: vp.height });
+    const buf = await s.page.screenshot({ type: 'jpeg', quality: 50 });
+    res.json({ image: buf.toString('base64'), url: s.page.url() });
   } catch (e) {
     res.status(500).json({ error: e.message });
-  } finally { s.busy = false; }
+  }
 });
 
 router.post('/api/session/:id/input', async (req, res) => {
   const s = live.get(req.params.id);
   if (!s || !hasAccess(req, s, req.params.id)) return res.status(404).json({ error: 'нет' });
-  if (s.mode !== 'screenshot') return res.status(409).json({ error: 'live mode' });
   touch(s);
+  const a = req.body, p = s.page;
   try {
-    const url = await local.startStream(s.handle, () => {}).sendInput(req.body);
-    res.json({ ok: true, url });
+    if (a.action === 'click') await p.mouse.click(+a.x, +a.y);
+    else if (a.action === 'type') await p.keyboard.type(a.text);
+    else if (a.action === 'key') await p.keyboard.press(a.key);
+    else if (a.action === 'navigate') await p.goto(a.url);
+    res.json({ ok: true, url: p.url() });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/api/session/:id/heartbeat', (req, res) => {
+router.delete('/api/session/:id', async (req, res) => {
   const s = live.get(req.params.id);
-  if (!s || !hasAccess(req, s, req.params.id)) return res.status(404).json({ ok: false });
-  if (req.body && req.body.active) touch(s);
+  if (!s || !hasAccess(req, s, req.params.id)) return res.status(404).json({ error: 'нет' });
+  live.delete(s.id);
+  try { stmts.deleteBrowserSession.run(s.id); } catch (e) {}
+  try { await s.context.close(); } catch (e) {}
   res.json({ ok: true });
 });
 
@@ -163,41 +159,17 @@ async function destroySession(id, reason) {
   if (!s) return;
   live.delete(id);
   try { stmts.deleteBrowserSession.run(id); } catch (e) {}
-  if (s.mode === 'live') {
-    const p = s.provider === 'steel' ? steel : browserbase;
-    await p.destroy(s.remoteId);
-  } else if (s.handle) {
-    try { await s.handle.context.close(); } catch (e) {}
-  }
-  console.log('[session]', id, 'closed', reason || '');
+  try { await s.context.close(); } catch (e) {}
 }
-
-router.delete('/api/session/:id', async (req, res) => {
-  const s = live.get(req.params.id);
-  if (!s || !hasAccess(req, s, req.params.id)) return res.status(404).json({ error: 'нет' });
-  await destroySession(s.id, 'owner');
-  res.append('Set-Cookie', `nexus_tok_${s.id}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
-  res.json({ ok: true });
-});
 
 function startJanitor() {
   setInterval(() => {
     for (const [id, s] of live) {
       const l = PLANS[s.plan].limits;
       if (now() - s.createdAt >= l.sessionMinutes * 60000) destroySession(id, 'TTL');
-      else if (now() - s.lastSeen >= (l.idleMinutes || 30) * 60000) destroySession(id, 'idle');
+      else if (now() - s.lastSeen >= 30 * 60000) destroySession(id, 'idle');
     }
   }, 30000).unref();
 }
 
-async function reconcile() {
-  const rows = stmts.listAllBrowserSessions.all();
-  for (const row of rows) {
-    const [provider, remoteId] = String(row.container_id || '').split(':');
-    if (provider === 'steel' && remoteId) await steel.destroy(remoteId);
-    if (provider === 'browserbase' && remoteId) await browserbase.destroy(remoteId);
-    try { stmts.deleteBrowserSession.run(row.id); } catch (e) {}
-  }
-}
-
-module.exports = { router, live, destroySession, startJanitor, reconcile, attachWebSocket() {} };
+module.exports = { router, live, destroySession, startJanitor };
