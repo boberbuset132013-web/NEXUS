@@ -300,7 +300,7 @@
     if (plansGrid) {
       plansGrid.addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-plan]');
-        if (!b) return;
+        if (!b || b.dataset.soon === '1') return;
         var plan = b.dataset.plan;
         if (plan === 'free') { startBrowser(b); return; }
         purchase(b, plan);
