@@ -226,7 +226,6 @@ ready(async function () {
 
     if (!LIVE) {
       setBusy(button, true);
-      say(actionNotice, 'Сервер сессий ещё не развёрнут — открываю интерфейс браузера.', true);
       setTimeout(function () { location.assign('/browser.html'); }, 800);
       return;
     }
@@ -336,15 +335,5 @@ ready(async function () {
   await refreshAccount();
   await applyServerPlans();
 
-  if (!LIVE) {
-    try {
-      if (!sessionStorage.getItem('nexus-mode-hint')) {
-        sessionStorage.setItem('nexus-mode-hint', '1');
-        setTimeout(function () {
-          say(actionNotice, 'Сайт работает в демо-режиме: интерфейс полностью живой, сервер сессий пока не развёрнут.');
-        }, 1500);
-      }
-    } catch (e) {}
-  }
 });
 })();
