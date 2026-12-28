@@ -860,9 +860,6 @@ export class SessionManager extends DurableObject {
     if (body.tokenHash && /^[a-f0-9]{64}$/.test(body.tokenHash)) {
       // Удаляем auth-запись
       await this.ctx.storage.delete("auth:" + body.tokenHash);
-      
-      // Опционально: можно также очистить lastSeenAt у пользователя
-      // Но не удаляем самого пользователя, чтобы сохранить покупки и подписки
     }
     
     return json({ ok: true });
