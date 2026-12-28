@@ -1,8 +1,14 @@
 (function () {
   'use strict';
-
   if (window.__NEXUS_APP__) return;
   window.__NEXUS_APP__ = true;
+
+  var LS_PLAN = 'nexus-demo-plan';
+  var LS_PURCHASES = 'nexus-purchases';
+  var LS_ME = 'nx_me';
+
+  var PLAN_NAMES = { free: 'Free', pro: 'Pro', proplus: 'Plus' };
+  var PLAN_PRICES = { free: 0, pro: 200, proplus: 399 };
 
   function ready(fn) {
     if (document.readyState === 'loading') {
@@ -10,6 +16,21 @@
     } else {
       fn();
     }
+  }
+
+  function lsGet(k, fb) {
+    try {
+      var v = localStorage.getItem(k);
+      return v === null ? fb : JSON.parse(v);
+    } catch (e) { return fb; }
+  }
+
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  function rid(p) {
+    return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
 
   ready(async function () {
@@ -60,33 +81,6 @@
       return btn ? (btn.querySelector('.btn-in') || btn) : null;
     }
 
-    var LS_PLAN = 'nexus-demo-plan';
-    var LS_PURCHASES = 'nexus-purchases';
-    var LS_ME = 'nx_me';
-
-    function lsGet(k, fb) {
-      try {
-        var v = localStorage.getItem(k);
-        return v === null ? fb : JSON.parse(v);
-      } catch (e) { return fb; }
-    }
-
-    function lsSet(k, v) {
-      try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
-    }
-
-    function rid(p) {
-      return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    }
-
-    // ИСПРАВЛЕНО: правильные названия тарифов
-    var PLAN_NAMES = { 
-      free: 'Free', 
-      pro: 'Pro', 
-      proplus: 'Plus'  // Было "Pro+", теперь "Plus"
-    };
-    var PLAN_PRICES = { free: 0, pro: 200, proplus: 399 };
-
     var N = null, LIVE = false;
 
     try {
@@ -124,7 +118,7 @@
       return (me && me.user) || null;
     }
 
-    // ВОЗВРАЩЕНА: анимация счётчика цены
+    // Анимация счётчика цены
     function animateCounter(el, target, duration) {
       if (el.dataset.animated === '1') return;
       el.dataset.animated = '1';
@@ -136,10 +130,7 @@
       function update(currentTime) {
         var elapsed = currentTime - startTime;
         var progress = Math.min(elapsed / duration, 1);
-        
-        // Easing функция (ease-out cubic)
         var easeProgress = 1 - Math.pow(1 - progress, 3);
-        
         var current = Math.floor(start + (target - start) * easeProgress);
         el.textContent = current;
         
@@ -177,9 +168,8 @@
       });
     }
 
-    // ИСПРАВЛЕНО: теперь правильно вызывает animateCounter
     async function applyServerPlans() {
-      if (!LIVE || !plansGrid) return;
+      if (!plansGrid) return;
       try {
         var r = await fetch('/api/plans', { credentials: 'same-origin', cache: 'no-store' });
         if (!r.ok) return;
@@ -196,7 +186,7 @@
             if (amount) {
               amount.dataset.count = String(p.priceRub);
               amount.dataset.done = '1';
-              amount.textContent = '0'; // Начальное значение для анимации
+              amount.textContent = '0';
               
               // Запустить анимацию через IntersectionObserver
               if ('IntersectionObserver' in window) {
@@ -357,7 +347,7 @@
     if (plansGrid) {
       plansGrid.addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-plan]');
-        if (!b || b.dataset.soon === '1') return;
+        if (!b) return;
         var plan = b.dataset.plan;
         if (plan === 'free') { startBrowser(b); return; }
         purchase(b, plan);
