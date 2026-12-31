@@ -1,490 +1,531 @@
-/* NEXUS — оболочка браузерной сессии (server/src/sessions.js v0.3).
-   Контракт:
-     POST   /api/session            → { sessionId(32hex), plan, durationMin, shellUrl, vncUrl }
-     GET    /api/session/:id        → { sessionId, plan, createdAt, expiresInSec }
-     DELETE /api/session/:id        → { ok:true }
-     поток: /s/:id/vnc.html  +  WS /s/:id/websockify
-     доступ: HttpOnly-cookie nexus_tok_<id> (Path=/s/<id>) + cookie владельца.
-   Страница самодостаточна: без sid предлагает запустить сессию, а не тупик. */
 (function () {
-'use strict';
-if (window.__NEXUS_SHELL__) return;
-window.__NEXUS_SHELL__ = true;
+  'use strict';
+  if (window.__NX_BROWSER__) return;
+  window.__NX_BROWSER__ = true;
 
-/* ---------------- DOM ---------------- */
-var $ = function (id) { return document.getElementById(id); };
-var frame = $('vnc-frame'), wrap = $('vnc-wrap');
-var overlay = $('vnc-overlay'), ovArt = $('ov-art'), ovIcon = $('ov-icon'), ovSpin = $('ov-spin');
-var ovTitle = $('ov-title'), ovText = $('ov-text'), ovErr = $('ov-err');
-var ovSteps = $('ov-steps'), step1 = $('step-1'), step2 = $('step-2'), step3 = $('step-3');
-var ovPrimary = $('ov-primary'), ovPrimaryLabel = $('ov-primary-label'), ovSecondary = $('ov-secondary');
-var ovHint = $('ov-hint'), ovHintText = $('ov-hint-text');
-var elPlan = $('shell-plan'), elTimer = $('shell-timer'), elStatus = $('shell-status'), stateDot = $('state-dot');
-var sidChip = $('sid-chip'), sidShort = $('sid-short'), btnCopySid = $('btn-copy-sid');
-var adBox = $('shell-ad'), adBody = $('ad-body');
-var btnRe = $('btn-reconnect'), btnFs = $('btn-fullscreen'), fsLabel = $('fs-label');
-var btnEnd = $('btn-end'), endLabel = $('end-label');
-var toastEl = $('nx-toast');
+  /* ---------- тема и палитра ---------- */
+  var THEMES = {
+    midnight: { bg: '#070b11', surface: '#0e1621', line: '#1e2b3a', text: '#e4edf7', dim: '#8fa0b3', accent: '#4f7cff', accent2: '#a855f7' },
+    aurora:   { bg: '#04100f', surface: '#0a1c1b', line: '#17322f', text: '#dff5ef', dim: '#84a8a1', accent: '#2ee6a8', accent2: '#22d3ee' },
+    ember:    { bg: '#120806', surface: '#1d100c', line: '#3a201a', text: '#fbe9e2', dim: '#b39287', accent: '#ff6b35', accent2: '#ffb020' },
+    slate:    { bg: '#101216', surface: '#181b21', line: '#2a2f38', text: '#eceef2', dim: '#9aa2ae', accent: '#7aa2f7', accent2: '#c084fc' },
+    contrast: { bg: '#000000', surface: '#0b0b0b', line: '#3a3a3a', text: '#ffffff', dim: '#c8c8c8', accent: '#ffd400', accent2: '#00e5ff' }
+  };
+  var UA_LIST = {
+    '': 'По умолчанию (Chromium)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36': 'Chrome · Windows',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36': 'Chrome · macOS',
+    'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36': 'Chrome · Android',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1': 'Safari · iPhone'
+  };
+  var LS_KEY = 'nx_ui_prefs';
 
-/* ---------------- иконки оверлея ---------------- */
-var ICONS = {
-  browser: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
-  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
-  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
-  check: '<path d="M21.8 10A10 10 0 1 1 17 3.34"/><path d="m9 11 3 3L22 4"/>',
-  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
-  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  plug: '<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v5"/>'
-};
+  var prefs = {
+    theme: 'midnight', accent: '', radius: 12, density: 100,
+    quality: 55, fps: 1.4, fit: 'contain', glow: 60, grid: false,
+    width: 0, height: 0, userAgent: '', proxy: ''
+  };
+  try {
+    var saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    Object.keys(prefs).forEach(function (k) { if (saved[k] !== undefined) prefs[k] = saved[k]; });
+  } catch (e) {}
+  function savePrefs() { try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch (e) {} }
 
-/* ---------------- состояние ---------------- */
-var rawSid = (new URLSearchParams(location.search).get('sid') || '').toLowerCase().trim();
-var sid = /^[a-f0-9]{32}$/.test(rawSid) ? rawSid : '';
-var stopped = false, loaded = false, connecting = false, launching = false;
-var plan = 'free', expiresAt = 0, attempts = 0, lastActivity = Date.now();
-var statusTimer = null, countdownTimer = null, keepaliveTimer = null, loadWatchdog = null, retryTimer = null;
-var primaryAction = null;
+  /* ---------- параметры сессии ---------- */
+  var qs = new URLSearchParams(location.search);
+  var sid = qs.get('sid') || '';
+  var token = qs.get('token') || '';
+  if (!token) { try { if (sessionStorage.getItem('nx_sid') === sid) token = sessionStorage.getItem('nx_tok') || ''; } catch (e) {} }
+  if (sid && token) { try { sessionStorage.setItem('nx_sid', sid); sessionStorage.setItem('nx_tok', token); } catch (e) {} }
 
-var POLL_IDLE = 15000, POLL_CONNECT = 3000, KEEPALIVE_EVERY = 60000, ACTIVE_WINDOW = 300000;
-
-/* ---------------- утилиты ---------------- */
-function planName(k) { return { free: 'Free', pro: 'Pro', proplus: 'Pro+' }[k] || k || 'Free'; }
-function planClass(k) { return 'pill ' + (k === 'pro' ? 'pill-pro' : k === 'proplus' ? 'pill-proplus' : 'pill-free'); }
-function two(n) { return ('0' + n).slice(-2); }
-function fmt(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  return h > 0 ? h + ':' + two(m) + ':' + two(s) : two(m) + ':' + two(s);
-}
-function setStatus(text, kind) {
-  if (elStatus) elStatus.textContent = text;
-  if (stateDot) stateDot.className = 'state-dot' + (kind ? ' ' + kind : '');
-}
-function markActivity() { lastActivity = Date.now(); }
-function toast(msg) {
-  if (!toastEl) return;
-  toastEl.textContent = msg;
-  toastEl.classList.add('on');
-  clearTimeout(toast._t);
-  toast._t = setTimeout(function () { toastEl.classList.remove('on'); }, 2200);
-}
-function stopTimers() {
-  clearInterval(statusTimer); statusTimer = null;
-  clearInterval(countdownTimer); countdownTimer = null;
-  clearInterval(keepaliveTimer); keepaliveTimer = null;
-  clearTimeout(loadWatchdog); loadWatchdog = null;
-  clearTimeout(retryTimer); retryTimer = null;
-}
-function restartStatusPoll(ms) {
-  clearInterval(statusTimer);
-  statusTimer = setInterval(function () { if (!document.hidden && !stopped) pollStatus(); }, ms);
-}
-function setSteps(n) {
-  if (!ovSteps) return;
-  ovSteps.classList.remove('hidden');
-  [step1, step2, step3].forEach(function (el, i) { if (el) el.classList.toggle('on', i < n); });
-}
-
-/* Единый рендер оверлея: ровно одна главная кнопка + одна ссылка. Дублей нет. */
-function renderOverlay(o) {
-  o = o || {};
-  if (overlay) overlay.classList.remove('off');
-  if (ovArt) ovArt.className = 'vnc-art' + (o.tone ? ' ' + o.tone : '');
-  if (o.spin) {
-    if (ovIcon) ovIcon.classList.add('hidden');
-    if (ovSpin) ovSpin.classList.remove('hidden');
-  } else {
-    if (ovSpin) ovSpin.classList.add('hidden');
-    if (ovIcon) { ovIcon.classList.remove('hidden'); ovIcon.innerHTML = ICONS[o.icon || 'browser']; }
+  /* ---------- стили ---------- */
+  var style = document.createElement('style');
+  document.head.appendChild(style);
+  function paint() {
+    var t = THEMES[prefs.theme] || THEMES.midnight;
+    var a = prefs.accent || t.accent;
+    var r = prefs.radius, d = prefs.density / 100;
+    var pad = Math.round(12 * d), gap = Math.round(10 * d), fs = Math.max(11, Math.round(13 * d));
+    style.textContent =
+      ':root{--nx-bg:' + t.bg + ';--nx-sf:' + t.surface + ';--nx-ln:' + t.line + ';--nx-tx:' + t.text + ';--nx-dm:' + t.dim +
+      ';--nx-ac:' + a + ';--nx-a2:' + t.accent2 + ';--nx-r:' + r + 'px;--nx-pad:' + pad + 'px;--nx-gap:' + gap + 'px;--nx-fs:' + fs + 'px}' +
+      'html,body{background:var(--nx-bg)!important;color:var(--nx-tx)!important}' +
+      '*{scrollbar-width:thin;scrollbar-color:var(--nx-ac) var(--nx-bg)}' +
+      '*::-webkit-scrollbar{width:10px;height:10px}' +
+      '*::-webkit-scrollbar-track{background:var(--nx-bg)}' +
+      '*::-webkit-scrollbar-thumb{background:linear-gradient(var(--nx-ac),var(--nx-a2));border-radius:99px;border:2px solid var(--nx-bg)}' +
+      '*::-webkit-scrollbar-thumb:hover{background:var(--nx-ac)}' +
+      '#nx-shell{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}' +
+      '#nx-bar{flex:0 0 auto;display:flex;align-items:center;gap:var(--nx-gap);padding:var(--nx-pad);' +
+      'background:linear-gradient(135deg,var(--nx-sf),var(--nx-bg));border-bottom:1px solid var(--nx-ln);flex-wrap:wrap}' +
+      '#nx-main{flex:1 1 auto;display:flex;min-height:0}' +
+      '#nx-stage{flex:1 1 auto;position:relative;min-width:0;display:flex;align-items:center;justify-content:center;' +
+      'background:radial-gradient(120% 120% at 50% 0%,var(--nx-sf),var(--nx-bg));overflow:hidden}' +
+      (prefs.grid ? '#nx-stage:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.16;' +
+      'background-image:linear-gradient(var(--nx-ln) 1px,transparent 1px),linear-gradient(90deg,var(--nx-ln) 1px,transparent 1px);background-size:40px 40px}' : '') +
+      '#browser-screen{max-width:100%;max-height:100%;width:auto;height:auto;display:block;border-radius:var(--nx-r);' +
+      'object-fit:' + prefs.fit + ';box-shadow:0 0 ' + prefs.glow + 'px ' + Math.round(prefs.glow / 3) + 'px ' + a + '55,0 18px 50px rgba(0,0,0,.6);' +
+      'outline:none;touch-action:none;background:#000}' +
+      '#nx-panel{flex:0 0 320px;max-width:44vw;border-left:1px solid var(--nx-ln);background:var(--nx-sf);' +
+      'overflow-y:auto;padding:var(--nx-pad);display:flex;flex-direction:column;gap:var(--nx-gap)}' +
+      '#nx-panel.hide{display:none}' +
+      '.nx-grp{border:1px solid var(--nx-ln);border-radius:var(--nx-r);padding:var(--nx-pad);background:linear-gradient(160deg,var(--nx-sf),var(--nx-bg))}' +
+      '.nx-grp>h4{margin:0 0 8px;font:700 11px/1.2 inherit;letter-spacing:.1em;text-transform:uppercase;color:var(--nx-ac)}' +
+      '.nx-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;font-size:var(--nx-fs)}' +
+      '.nx-row label{color:var(--nx-dm);flex:1 1 auto;min-width:0}' +
+      '.nx-row output{color:var(--nx-tx);font-variant-numeric:tabular-nums;font-weight:700;min-width:44px;text-align:right}' +
+      '.nx-ctl{width:100%;accent-color:var(--nx-ac);background:transparent}' +
+      'select.nx-ctl,input[type=text].nx-ctl,input[type=password].nx-ctl{padding:7px 9px;border-radius:calc(var(--nx-r) - 3px);' +
+      'border:1px solid var(--nx-ln);background:var(--nx-bg);color:var(--nx-tx);font-size:var(--nx-fs)}' +
+      'input[type=color].nx-ctl{height:32px;padding:2px;border:1px solid var(--nx-ln);border-radius:8px;background:var(--nx-bg)}' +
+      '.nx-btn{padding:8px 13px;border-radius:calc(var(--nx-r) - 2px);border:1px solid var(--nx-ln);background:var(--nx-bg);' +
+      'color:var(--nx-tx);font:600 var(--nx-fs)/1 inherit;cursor:pointer;transition:.16s;white-space:nowrap}' +
+      '.nx-btn:hover:not(:disabled){border-color:var(--nx-ac);color:#fff;transform:translateY(-1px)}' +
+      '.nx-btn:disabled{opacity:.42;cursor:not-allowed}' +
+      '.nx-btn.pri{background:linear-gradient(135deg,var(--nx-ac),var(--nx-a2));border-color:transparent;color:#fff}' +
+      '.nx-btn.dgr:hover:not(:disabled){border-color:#f85149;color:#fff;background:#2a1214}' +
+      '.nx-lock{font-size:10px;padding:2px 7px;border-radius:99px;background:#2a2210;color:#e3b341;border:1px solid #4a3a12;margin-left:6px}' +
+      '#nx-timer{display:flex;align-items:center;gap:9px;padding:7px 13px;border-radius:99px;border:1px solid var(--nx-ln);' +
+      'background:var(--nx-bg);font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--nx-tx)}' +
+      '#nx-timer.warn{border-color:#e3b341;color:#e3b341;animation:nxp 1.6s infinite}' +
+      '#nx-timer.crit{border-color:#f85149;color:#f85149;animation:nxp .8s infinite}' +
+      '@keyframes nxp{50%{opacity:.55}}' +
+      '#nx-ring{width:22px;height:22px;flex:0 0 auto;transform:rotate(-90deg)}' +
+      '#nx-ring circle{fill:none;stroke-width:3}' +
+      '#nx-ring .bgc{stroke:var(--nx-ln)}' +
+      '#nx-ring .fgc{stroke:var(--nx-ac);stroke-linecap:round;transition:stroke-dashoffset .9s linear}' +
+      '#nx-addr{flex:1 1 220px;min-width:120px;display:flex;gap:6px}' +
+      '#address{flex:1 1 auto;min-width:0;padding:9px 13px;border-radius:99px;border:1px solid var(--nx-ln);' +
+      'background:var(--nx-bg);color:var(--nx-tx);font-size:var(--nx-fs)}' +
+      '#address:focus{outline:none;border-color:var(--nx-ac);box-shadow:0 0 0 3px ' + a + '33}' +
+      '#nx-node{font-size:11px;color:var(--nx-dm);padding:5px 10px;border:1px solid var(--nx-ln);border-radius:99px}' +
+      '#nx-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;' +
+      'background:linear-gradient(160deg,' + t.bg + 'f2,' + t.surface + 'f7);backdrop-filter:blur(8px);z-index:5}' +
+      '#nx-ov.off{display:none}' +
+      '#nx-ov .card{max-width:440px}' +
+      '#nx-ov h3{margin:0 0 8px;font-size:20px;color:var(--nx-tx)}' +
+      '#nx-ov p{margin:0 0 16px;color:var(--nx-dm);font-size:14px;line-height:1.6}' +
+      '#nx-spin{width:38px;height:38px;margin:0 auto 16px;border-radius:50%;border:3px solid var(--nx-ln);border-top-color:var(--nx-ac);animation:nxs 1s linear infinite}' +
+      '@keyframes nxs{to{transform:rotate(360deg)}}' +
+      '#nx-toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(20px);z-index:99;' +
+      'padding:11px 18px;border-radius:99px;border:1px solid var(--nx-ln);background:var(--nx-sf);color:var(--nx-tx);' +
+      'font:600 13px/1 inherit;opacity:0;pointer-events:none;transition:.25s;box-shadow:0 12px 34px rgba(0,0,0,.5)}' +
+      '#nx-toast.on{opacity:1;transform:translateX(-50%) translateY(0)}' +
+      '@media(max-width:860px){#nx-panel{position:absolute;right:0;top:0;bottom:0;z-index:8;max-width:88vw;flex-basis:300px;' +
+      'box-shadow:-18px 0 50px rgba(0,0,0,.6)}#nx-main{position:relative}}';
   }
-  if (ovTitle) ovTitle.textContent = o.title || '';
-  if (ovText) ovText.textContent = o.text || '';
-  if (ovErr) {
-    if (o.error) { ovErr.textContent = o.error; ovErr.classList.remove('hidden'); }
-    else { ovErr.textContent = ''; ovErr.classList.add('hidden'); }
-  }
-  if (o.steps) setSteps(o.steps); else if (ovSteps) ovSteps.classList.add('hidden');
+  paint();
 
-  primaryAction = o.onPrimary || null;
-  if (ovPrimary) {
-    if (o.primaryLabel) {
-      ovPrimary.classList.remove('hidden');
-      ovPrimary.disabled = !!o.primaryDisabled;
-      ovPrimary.classList.toggle('loading', !!o.primaryBusy);
-      if (ovPrimaryLabel) ovPrimaryLabel.textContent = o.primaryLabel;
-    } else {
-      ovPrimary.classList.add('hidden');
+  /* ---------- каркас ---------- */
+  function ensureShell() {
+    var canvas = document.getElementById('browser-screen');
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.id = 'browser-screen';
+      canvas.width = 1280; canvas.height = 800;
+    }
+    canvas.tabIndex = 0;
+
+    var shell = document.getElementById('nx-shell');
+    if (shell) return canvas;
+
+    Array.prototype.slice.call(document.body.children).forEach(function (n) {
+      if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE' || n.id === 'nx-info-btn' || n.id === 'nx-info-sc') return;
+      n.style.display = 'none';
+    });
+
+    shell = document.createElement('div');
+    shell.id = 'nx-shell';
+    shell.innerHTML =
+      '<div id="nx-bar">' +
+        '<button class="nx-btn" id="nav-back" title="Назад">←</button>' +
+        '<button class="nx-btn" id="nav-forward" title="Вперёд">→</button>' +
+        '<button class="nx-btn" id="nav-reload" title="Обновить">⟳</button>' +
+        '<form id="address-form"><div id="nx-addr"><input id="address" type="text" placeholder="Адрес сайта или поисковый запрос" autocomplete="off" spellcheck="false"><button class="nx-btn pri" type="submit">Перейти</button></div></form>' +
+        '<div id="nx-timer"><svg id="nx-ring" viewBox="0 0 24 24"><circle class="bgc" cx="12" cy="12" r="10"></circle><circle class="fgc" cx="12" cy="12" r="10" stroke-dasharray="62.83" stroke-dashoffset="0"></circle></svg><span id="nx-clock">--:--</span></div>' +
+        '<span id="nx-node">сервер…</span>' +
+        '<button class="nx-btn" id="nx-toggle">Настройки</button>' +
+        '<button class="nx-btn dgr" id="btn-end">Завершить</button>' +
+      '</div>' +
+      '<div id="nx-main"><div id="nx-stage">' +
+        '<div id="nx-ov"><div class="card"><div id="nx-spin"></div><h3 id="ov-title">Подключаюсь к сессии</h3><p id="ov-text">Запускаю изолированный Chromium и получаю первый кадр.</p><button class="nx-btn pri" id="nx-ov-btn" style="display:none">Создать новую сессию</button></div></div>' +
+      '</div><aside id="nx-panel"></aside></div>';
+    document.body.appendChild(shell);
+    document.getElementById('nx-stage').insertBefore(canvas, document.getElementById('nx-ov'));
+
+    var toast = document.createElement('div');
+    toast.id = 'nx-toast';
+    document.body.appendChild(toast);
+    return canvas;
+  }
+  var canvas = ensureShell();
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var $ = function (id) { return document.getElementById(id); };
+
+  var toastT = 0;
+  function toast(msg) {
+    var el = $('nx-toast'); if (!el) return;
+    el.textContent = msg; el.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { el.classList.remove('on'); }, 2400);
+  }
+  function overlay(title, text, showBtn, spin) {
+    $('ov-title').textContent = title;
+    $('ov-text').textContent = text;
+    $('nx-spin').style.display = spin === false ? 'none' : 'block';
+    $('nx-ov-btn').style.display = showBtn ? 'inline-block' : 'none';
+    $('nx-ov').classList.remove('off');
+  }
+  function hideOverlay() { $('nx-ov').classList.add('off'); }
+
+  if (!/^[a-f0-9]{12}$/.test(sid)) {
+    overlay('Ссылка на сессию недействительна', 'Идентификатор сессии отсутствует или повреждён. Создайте новую сессию с главной страницы.', true, false);
+    $('nx-ov-btn').onclick = function () { location.assign('/'); };
+    return;
+  }
+
+  /* ---------- API ---------- */
+  var dead = false;
+  function api(path, method, body) {
+    var h = {};
+    if (token) h['x-nexus-session-token'] = token;
+    if (body) h['content-type'] = 'application/json';
+    return fetch('/api/session/' + sid + path, {
+      method: method || 'GET', headers: h, credentials: 'same-origin', cache: 'no-store',
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (r.status === 404 || r.status === 410) { kill(d.error || 'Сессия завершена и удалена.'); throw new Error('ended'); }
+        if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+        return d;
+      });
+    });
+  }
+  function kill(msg) {
+    if (dead) return;
+    dead = true;
+    clearInterval(shotT); clearInterval(statT); clearInterval(clockT);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    try { sessionStorage.removeItem('nx_sid'); sessionStorage.removeItem('nx_tok'); } catch (e) {}
+    overlay('Сессия завершена', msg + ' Все данные сессии уничтожены без возможности восстановления.', true, false);
+    $('nx-ov-btn').onclick = function () { location.assign('/'); };
+  }
+
+  /* ---------- состояние ---------- */
+  var state = { perks: { customization: false, proxy: false, serverChoice: false }, plan: 'free', settings: {}, resolutions: [[1280, 800]], expiresInSec: 0, total: 0, node: null, nodes: [] };
+
+  /* ---------- панель настроек ---------- */
+  function buildPanel() {
+    var p = $('nx-panel');
+    var paid = state.perks.customization;
+    var lock = paid ? '' : '<span class="nx-lock">Pro</span>';
+    var dis = paid ? '' : ' disabled';
+
+    var resOpts = state.resolutions.map(function (r) {
+      var sel = (state.settings.width === r[0] && state.settings.height === r[1]) ? ' selected' : '';
+      return '<option value="' + r[0] + 'x' + r[1] + '"' + sel + '>' + r[0] + '×' + r[1] + '</option>';
+    }).join('');
+    var uaOpts = Object.keys(UA_LIST).map(function (k) {
+      return '<option value="' + k.replace(/"/g, '&quot;') + '"' + ((state.settings.userAgent || '') === k ? ' selected' : '') + '>' + UA_LIST[k] + '</option>';
+    }).join('');
+    var themeOpts = Object.keys(THEMES).map(function (k) {
+      return '<option value="' + k + '"' + (prefs.theme === k ? ' selected' : '') + '>' + k + '</option>';
+    }).join('');
+    var nodeOpts = (state.nodes || []).map(function (n) {
+      var mark = n.online ? (n.busy ? ' · занят' : ' · свободен') : ' · офлайн';
+      return '<option value="' + n.id + '"' + (state.node && state.node.id === n.id ? ' selected' : '') + '>' + n.label + ' · ' + (n.tier === 'paid' ? 'Pro' : 'Free') + mark + '</option>';
+    }).join('') || '<option>серверы загружаются…</option>';
+
+    p.innerHTML =
+      '<div class="nx-grp"><h4>Сессия</h4>' +
+        '<div class="nx-row"><label>Тариф</label><output id="o-plan">' + state.plan + '</output></div>' +
+        '<div class="nx-row"><label>Осталось</label><output id="o-left">--:--</output></div>' +
+        '<div class="nx-row"><label>В работе</label><output id="o-elapsed">00:00</output></div>' +
+        '<div class="nx-row"><label>Простой до</label><output id="o-idle">' + Math.round((state.idleTimeoutSec || 0) / 60) + ' мин</output></div>' +
+        '<div class="nx-row"><label>Кадры/с</label><output id="o-fps">' + prefs.fps.toFixed(1) + '</output></div>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Оформление' + lock + '</h4>' +
+        '<div class="nx-row"><label>Тема</label></div><select class="nx-ctl" id="c-theme"' + dis + '>' + themeOpts + '</select>' +
+        '<div class="nx-row"><label>Акцент</label><input type="color" class="nx-ctl" id="c-accent" value="' + (prefs.accent || THEMES[prefs.theme].accent) + '"' + dis + '></div>' +
+        '<div class="nx-row"><label>Скругление</label><output id="o-radius">' + prefs.radius + 'px</output></div>' +
+        '<input type="range" class="nx-ctl" id="c-radius" min="0" max="26" step="1" value="' + prefs.radius + '"' + dis + '>' +
+        '<div class="nx-row"><label>Плотность</label><output id="o-density">' + prefs.density + '%</output></div>' +
+        '<input type="range" class="nx-ctl" id="c-density" min="80" max="130" step="5" value="' + prefs.density + '"' + dis + '>' +
+        '<div class="nx-row"><label>Свечение</label><output id="o-glow">' + prefs.glow + '</output></div>' +
+        '<input type="range" class="nx-ctl" id="c-glow" min="0" max="120" step="5" value="' + prefs.glow + '"' + dis + '>' +
+        '<div class="nx-row"><label>Сетка на фоне</label><input type="checkbox" id="c-grid"' + (prefs.grid ? ' checked' : '') + dis + '></div>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Просмотр</h4>' +
+        '<div class="nx-row"><label>Качество кадра</label><output id="o-quality">' + prefs.quality + '</output></div>' +
+        '<input type="range" class="nx-ctl" id="c-quality" min="30" max="90" step="5" value="' + prefs.quality + '">' +
+        '<div class="nx-row"><label>Частота кадров</label><output id="o-fps2">' + prefs.fps.toFixed(1) + '</output></div>' +
+        '<input type="range" class="nx-ctl" id="c-fps" min="0.4" max="4" step="0.2" value="' + prefs.fps + '">' +
+        '<div class="nx-row"><label>Вписывание</label></div>' +
+        '<select class="nx-ctl" id="c-fit"><option value="contain"' + (prefs.fit === 'contain' ? ' selected' : '') + '>Целиком</option><option value="cover"' + (prefs.fit === 'cover' ? ' selected' : '') + '>Заполнить</option></select>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Браузер' + lock + '</h4>' +
+        '<div class="nx-row"><label>Разрешение</label></div><select class="nx-ctl" id="c-res"' + dis + '>' + resOpts + '</select>' +
+        '<div class="nx-row"><label>User-Agent</label></div><select class="nx-ctl" id="c-ua"' + dis + '>' + uaOpts + '</select>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Прокси' + (state.perks.proxy ? '' : '<span class="nx-lock">Pro</span>') + '</h4>' +
+        '<input type="text" class="nx-ctl" id="c-proxy" placeholder="host:port или host:port:логин:пароль" value="' + (prefs.proxy || '').replace(/"/g, '&quot;') + '"' + (state.perks.proxy ? '' : ' disabled') + '>' +
+        '<div class="nx-row" style="margin-top:8px"><button class="nx-btn pri" id="c-proxy-apply"' + (state.perks.proxy ? '' : ' disabled') + '>Применить прокси</button><button class="nx-btn" id="c-proxy-off"' + (state.perks.proxy ? '' : ' disabled') + '>Без прокси</button></div>' +
+        '<div class="nx-row"><label>Статус</label><output id="o-proxy">' + (state.settings.proxy ? 'включён' : 'выключен') + '</output></div>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Сервер' + (state.perks.serverChoice ? '' : '<span class="nx-lock">Pro</span>') + '</h4>' +
+        '<select class="nx-ctl" id="c-node"' + (state.perks.serverChoice ? '' : ' disabled') + '>' + nodeOpts + '</select>' +
+        '<div class="nx-row" style="margin-top:8px"><button class="nx-btn pri" id="c-node-go"' + (state.perks.serverChoice ? '' : ' disabled') + '>Переключить</button><button class="nx-btn" id="c-node-refresh">Обновить</button></div>' +
+        '<div class="nx-row"><label>Сейчас</label><output id="o-node">' + (state.node ? state.node.label : '—') + '</output></div>' +
+      '</div>' +
+
+      '<div class="nx-grp"><h4>Действия</h4>' +
+        '<div class="nx-row"><button class="nx-btn" id="c-reset">Сброс</button><button class="nx-btn" id="c-random">Случайно</button><button class="nx-btn" id="c-export">Экспорт</button></div>' +
+        '<div class="nx-row" style="margin-top:8px"><button class="nx-btn dgr" id="c-end" style="width:100%">Завершить и уничтожить данные</button></div>' +
+      '</div>';
+
+    wirePanel();
+  }
+
+  function applyServerSettings(patch, note) {
+    return api('/settings', 'POST', patch).then(function (d) {
+      if (d.settings) state.settings = d.settings;
+      if (note) toast(note);
+      return d;
+    }).catch(function (e) { if (e.message !== 'ended') toast('Не применено: ' + e.message); });
+  }
+
+  function wirePanel() {
+    var on = function (id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); };
+
+    on('c-theme', 'change', function (e) { prefs.theme = e.target.value; prefs.accent = ''; savePrefs(); paint(); buildPanel(); });
+    on('c-accent', 'input', function (e) { prefs.accent = e.target.value; savePrefs(); paint(); });
+    on('c-radius', 'input', function (e) { prefs.radius = +e.target.value; $('o-radius').textContent = prefs.radius + 'px'; savePrefs(); paint(); });
+    on('c-density', 'input', function (e) { prefs.density = +e.target.value; $('o-density').textContent = prefs.density + '%'; savePrefs(); paint(); });
+    on('c-glow', 'input', function (e) { prefs.glow = +e.target.value; $('o-glow').textContent = prefs.glow; savePrefs(); paint(); });
+    on('c-grid', 'change', function (e) { prefs.grid = e.target.checked; savePrefs(); paint(); });
+
+    on('c-quality', 'input', function (e) { prefs.quality = +e.target.value; $('o-quality').textContent = prefs.quality; savePrefs(); });
+    on('c-quality', 'change', function () { applyServerSettings({ quality: prefs.quality }); });
+    on('c-fps', 'input', function (e) {
+      prefs.fps = +e.target.value; savePrefs();
+      $('o-fps2').textContent = prefs.fps.toFixed(1); $('o-fps').textContent = prefs.fps.toFixed(1);
+      restartShots();
+    });
+    on('c-fit', 'change', function (e) { prefs.fit = e.target.value; savePrefs(); paint(); });
+
+    on('c-res', 'change', function (e) {
+      var wh = e.target.value.split('x');
+      applyServerSettings({ width: +wh[0], height: +wh[1] }, 'Разрешение применено').then(function () { setTimeout(shoot, 350); });
+    });
+    on('c-ua', 'change', function (e) {
+      applyServerSettings({ userAgent: e.target.value }, 'User-Agent применён').then(function () { setTimeout(shoot, 600); });
+    });
+
+    on('c-proxy-apply', 'click', function () {
+      prefs.proxy = $('c-proxy').value.trim(); savePrefs();
+      if (!prefs.proxy) { toast('Укажите прокси'); return; }
+      applyServerSettings({ proxy: prefs.proxy }, 'Прокси применён').then(function () {
+        $('o-proxy').textContent = state.settings.proxy ? 'включён' : 'выключен';
+        setTimeout(shoot, 700);
+      });
+    });
+    on('c-proxy-off', 'click', function () {
+      prefs.proxy = ''; savePrefs(); $('c-proxy').value = '';
+      applyServerSettings({ proxy: '' }, 'Прокси отключён').then(function () { $('o-proxy').textContent = 'выключен'; setTimeout(shoot, 700); });
+    });
+
+    on('c-node-refresh', 'click', loadNodes);
+    on('c-node-go', 'click', function () {
+      var id = $('c-node').value;
+      if (!id || (state.node && id === state.node.id)) { toast('Этот сервер уже используется'); return; }
+      if (!confirm('Переключить сервер? Текущая сессия будет завершена и её данные уничтожены.')) return;
+      overlay('Переключаю сервер', 'Завершаю текущую сессию и запускаю новую на выбранном сервере.', false, true);
+      api('', 'DELETE').catch(function () {}).then(function () {
+        dead = true; clearInterval(shotT); clearInterval(statT); clearInterval(clockT);
+        return fetch('/api/session', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nexus-origin': location.origin },
+          body: JSON.stringify({ nodeId: id, settings: { width: state.settings.width, height: state.settings.height, quality: prefs.quality, proxy: prefs.proxy, userAgent: state.settings.userAgent } })
+        });
+      }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status); return d; }); })
+        .then(function (d) { location.assign(d.shellUrl || d.url); })
+        .catch(function (e) { dead = false; overlay('Не удалось переключить', e.message, true, false); $('nx-ov-btn').onclick = function () { location.assign('/'); }; });
+    });
+
+    on('c-reset', 'click', function () {
+      prefs = { theme: 'midnight', accent: '', radius: 12, density: 100, quality: 55, fps: 1.4, fit: 'contain', glow: 60, grid: false, width: 0, height: 0, userAgent: '', proxy: '' };
+      savePrefs(); paint(); buildPanel(); restartShots(); applyServerSettings({ quality: 55 }); toast('Настройки сброшены');
+    });
+    on('c-random', 'click', function () {
+      var keys = Object.keys(THEMES);
+      prefs.theme = keys[Math.floor(Math.random() * keys.length)];
+      prefs.accent = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+      prefs.radius = Math.floor(Math.random() * 27);
+      prefs.density = 80 + Math.floor(Math.random() * 11) * 5;
+      prefs.glow = Math.floor(Math.random() * 25) * 5;
+      prefs.grid = Math.random() > 0.5;
+      prefs.fps = +(0.6 + Math.random() * 2.8).toFixed(1);
+      savePrefs(); paint(); buildPanel(); restartShots(); toast('Случайное оформление');
+    });
+    on('c-export', 'click', function () {
+      var blob = new Blob([JSON.stringify({ plan: state.plan, node: state.node, settings: state.settings, ui: prefs }, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'nexus-session-settings.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+      toast('Настройки сохранены в файл');
+    });
+    on('c-end', 'click', endSession);
+  }
+
+  /* ---------- таймер ---------- */
+  var clockT = 0, endsAt = 0, startedAt = Date.now();
+  function fmt(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return h > 0 ? h + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
+  }
+  function tick() {
+    if (dead) return;
+    var left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
+    var el = $('nx-clock'), box = $('nx-timer');
+    if (el) el.textContent = fmt(left);
+    if ($('o-left')) $('o-left').textContent = fmt(left);
+    if ($('o-elapsed')) $('o-elapsed').textContent = fmt((Date.now() - startedAt) / 1000);
+    var frac = state.total > 0 ? left / state.total : 0;
+    var ring = document.querySelector('#nx-ring .fgc');
+    if (ring) ring.setAttribute('stroke-dashoffset', String((62.83 * (1 - frac)).toFixed(2)));
+    if (box) {
+      box.classList.toggle('warn', left <= 300 && left > 60);
+      box.classList.toggle('crit', left <= 60);
+    }
+    if (left <= 0) {
+      api('', 'DELETE').catch(function () {});
+      kill('Время сессии истекло.');
     }
   }
-  if (ovSecondary) {
-    if (o.secondaryLabel) {
-      ovSecondary.classList.remove('hidden');
-      ovSecondary.setAttribute('href', o.secondaryHref || '/');
-      ovSecondary.innerHTML = '<span class="btn-in">' + o.secondaryLabel + '</span>';
-    } else {
-      ovSecondary.classList.add('hidden');
-    }
+
+  /* ---------- кадры ---------- */
+  var shotT = 0, shooting = false, firstFrame = false;
+  function shoot() {
+    if (dead || shooting || document.hidden) return;
+    shooting = true;
+    api('/screenshot').then(function (d) {
+      if (!d || !d.image) return;
+      var img = new Image();
+      img.onload = function () {
+        if (canvas.width !== img.naturalWidth) canvas.width = img.naturalWidth;
+        if (canvas.height !== img.naturalHeight) canvas.height = img.naturalHeight;
+        ctx.drawImage(img, 0, 0);
+        if (!firstFrame) { firstFrame = true; hideOverlay(); canvas.focus(); }
+        var addr = $('address');
+        if (addr && document.activeElement !== addr && d.url) addr.value = d.url;
+      };
+      img.src = 'data:image/jpeg;base64,' + d.image;
+    }).catch(function () {}).then(function () { shooting = false; });
   }
-  if (ovHint) {
-    if (o.hint) { ovHint.classList.remove('hidden'); if (ovHintText) ovHintText.textContent = o.hint; }
-    else ovHint.classList.add('hidden');
+  function restartShots() {
+    clearInterval(shotT);
+    shotT = setInterval(shoot, Math.max(250, Math.round(1000 / prefs.fps)));
   }
-  if (!o.spin && ovPrimary && !ovPrimary.classList.contains('hidden') && !o.primaryBusy) {
-    setTimeout(function () { try { ovPrimary.focus({ preventScroll: true }); } catch (e) {} }, 60);
-  }
-}
-function hideOverlay() { if (overlay) overlay.classList.add('off'); }
 
-function setBarActive(on) {
-  if (btnRe) btnRe.disabled = !on;
-  if (btnFs) btnFs.disabled = !on;
-}
-function setBarStopped() {
-  if (btnRe) btnRe.disabled = true;
-  if (btnFs) btnFs.disabled = true;
-  if (btnEnd) {
-    btnEnd.classList.remove('btn-danger');
-    btnEnd.classList.add('btn-ghost');
-    btnEnd.disabled = false;
-  }
-  if (endLabel) endLabel.textContent = 'На главную';
-}
-
-/* ---------------- API ---------------- */
-function api(method) {
-  return fetch('/api/session/' + encodeURIComponent(sid), {
-    method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
-    headers: { accept: 'application/json' }
-  }).then(function (r) {
-    return r.json().catch(function () { return {}; }).then(function (data) {
-      if (!r.ok) { var e = new Error(data && data.error ? data.error : 'HTTP ' + r.status); e.status = r.status; throw e; }
-      return data;
-    });
-  });
-}
-function keepalive() {
-  if (stopped || !sid || document.hidden) return;
-  if (Date.now() - lastActivity > ACTIVE_WINDOW) return;
-  fetch('/s/' + sid + '/vnc.html', { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).catch(function () {});
-}
-function probeStream() {
-  return fetch('/s/' + sid + '/vnc.html', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
-    .then(function (r) {
-      if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-      return true;
-    });
-}
-
-/* ---------------- запуск новой сессии ---------------- */
-function launch() {
-  if (launching) return;
-  launching = true;
-  markActivity();
-  renderOverlay({
-    spin: true, steps: 1,
-    title: 'Создаю сессию…',
-    text: 'Поднимаю изолированный контейнер с Chromium. Первый запуск может занять до двух минут.',
-    primaryLabel: 'Создаю…', primaryBusy: true, primaryDisabled: true,
-    secondaryLabel: 'Отмена', secondaryHref: '/'
-  });
-  setStatus('создание сессии…', 'wait');
-
-  fetch('/api/session', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: '{}'
-  }).then(function (r) {
-    return r.json().catch(function () { return {}; }).then(function (data) {
-      if (!r.ok) { var e = new Error(data && data.error ? data.error : 'HTTP ' + r.status); e.status = r.status; throw e; }
-      return data;
-    });
-  }).then(function (s) {
-    var dest = s && (s.shellUrl || s.url);
-    if (!dest) throw new Error('Сервер не вернул адрес сессии.');
-    setStatus('сессия готова', 'live');
-    renderOverlay({
-      spin: true, steps: 2, title: 'Сессия готова', text: 'Открываю поток…',
-      primaryLabel: 'Открываю…', primaryBusy: true, primaryDisabled: true
-    });
-    location.assign(dest);
-  }).catch(function (e) {
-    launching = false;
-    setStatus('не удалось запустить', 'bad');
-    var msg = e && e.message ? e.message : 'неизвестная ошибка';
-    if (e.status === 429) {
-      renderOverlay({
-        icon: 'alert', tone: 'err', title: 'Лимит сессий',
-        text: 'У вас уже есть активная сессия. Завершите её в кабинете или повысьте тариф.',
-        error: msg, primaryLabel: 'Открыть кабинет',
-        onPrimary: function () { location.assign('/account.html'); },
-        secondaryLabel: 'На главную', secondaryHref: '/'
-      });
-    } else if (e.status === 503) {
-      renderOverlay({
-        icon: 'plug', tone: 'err', title: 'Сервер сессий недоступен',
-        text: 'Бэкенд не поднимает контейнеры. Проверьте, что сервер запущен и Docker доступен.',
-        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
-        secondaryLabel: 'На главную', secondaryHref: '/',
-        hint: 'Локально: docker compose up -d server'
-      });
-    } else if (!e.status) {
-      renderOverlay({
-        icon: 'plug', tone: 'err', title: 'Нет связи с сервером',
-        text: 'Похоже, сайт открыт как статика без бэкенда. Запустите Node-сервер с Docker и повторите.',
-        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
-        secondaryLabel: 'На главную', secondaryHref: '/',
-        hint: 'Проверка: откройте /api/health — должен вернуть {"ok":true}'
-      });
-    } else {
-      renderOverlay({
-        icon: 'alert', tone: 'err', title: 'Не удалось создать сессию',
-        text: 'Сервер вернул ошибку. Подробности ниже — они помогут понять причину.',
-        error: msg, primaryLabel: 'Попробовать снова', onPrimary: launch,
-        secondaryLabel: 'На главную', secondaryHref: '/'
-      });
-    }
-  });
-}
-
-/* ---------------- поток ---------------- */
-function vncSrc() {
-  return '/s/' + sid + '/vnc.html?autoconnect=true&resize=scale&reconnect=true&reconnect_delay=2000'
-    + '&path=' + encodeURIComponent('/s/' + sid + '/websockify');
-}
-function connect() {
-  if (stopped || !sid) return;
-  connecting = true; loaded = false; attempts++;
-  setBarActive(false);
-  setStatus('подключение…', 'wait');
-  renderOverlay({
-    spin: true, steps: 2, title: 'Подключаю поток…',
-    text: 'Загружаю клиент KasmVNC. Обычно это занимает 5–15 секунд.',
-    secondaryLabel: 'Завершить сессию', secondaryHref: '#end'
-  });
-  try { frame.src = 'about:blank'; } catch (e) {}
-  setTimeout(function () { if (!stopped) frame.src = vncSrc(); }, 60);
-
-  clearTimeout(loadWatchdog);
-  loadWatchdog = setTimeout(function () {
-    if (loaded || stopped) return;
-    if (ovText) ovText.textContent = 'Контейнер отвечает медленно. Проверяю доступность потока…';
-    probeStream().then(function () {
-      if (loaded || stopped) return;
-      if (ovText) ovText.textContent = 'Поток доступен, клиент ещё грузится. Если экран не появился — нажмите «Переподключить».';
-      setBarActive(true);
-      if (attempts < 3) retryTimer = setTimeout(function () { if (!loaded && !stopped) connect(); }, 6000);
+  /* ---------- статус ---------- */
+  var statT = 0;
+  function refreshStatus() {
+    if (dead) return;
+    api('').then(function (d) {
+      state.plan = d.plan || state.plan;
+      state.perks = d.perks || state.perks;
+      state.settings = d.settings || state.settings;
+      state.resolutions = d.resolutions || state.resolutions;
+      state.node = d.node || state.node;
+      state.idleTimeoutSec = d.idleTimeoutSec || 0;
+      state.total = (d.expiresInSec || 0) + 1;
+      endsAt = Date.now() + (d.expiresInSec || 0) * 1000;
+      if (d.createdAt) startedAt = d.createdAt;
+      if ($('o-plan')) $('o-plan').textContent = state.plan;
+      if ($('nx-node')) $('nx-node').textContent = state.node ? state.node.label : 'сервер';
+      if ($('o-node')) $('o-node').textContent = state.node ? state.node.label : '—';
+      if ($('o-idle')) $('o-idle').textContent = Math.round(state.idleTimeoutSec / 60) + ' мин';
+      if ($('o-proxy')) $('o-proxy').textContent = state.settings.proxy ? 'включён' : 'выключен';
+      tick();
     }).catch(function (e) {
-      if (stopped) return;
-      if (e.status === 403) return failForbidden();
-      if (e.status === 404) return failGone();
-      if (ovText) ovText.textContent = 'Поток пока недоступен (' + e.message + '). Повторяю…';
-      if (attempts < 5) retryTimer = setTimeout(function () { if (!stopped) connect(); }, 5000);
-      else { setBarActive(true); renderOverlay({ icon: 'alert', tone: 'err', title: 'Поток не отвечает', text: 'Контейнер запущен, но клиент не загрузился. Переподключитесь или создайте новую сессию.', primaryLabel: 'Переподключить', onPrimary: function () { attempts = 0; connect(); }, secondaryLabel: 'Новая сессия', secondaryHref: '/browser.html' }); }
+      if (e.message !== 'ended' && !firstFrame) overlay('Сервер недоступен', e.message, true, false);
     });
-  }, 18000);
-  restartStatusPoll(POLL_CONNECT);
-}
-
-frame.addEventListener('load', function () {
-  if (stopped) return;
-  var src = frame.getAttribute('src') || '';
-  if (!src || src === 'about:blank') return;
-  loaded = true; connecting = false; attempts = 0;
-  clearTimeout(loadWatchdog); clearTimeout(retryTimer);
-  hideOverlay();
-  setBarActive(true);
-  setStatus('активна', 'live');
-  restartStatusPoll(POLL_IDLE);
-  markActivity();
-  setTimeout(function () { try { frame.focus(); } catch (e) {} }, 250);
-});
-
-/* ---------------- терминальные состояния ---------------- */
-function terminal(o) {
-  stopped = true; connecting = false;
-  stopTimers();
-  setBarStopped();
-  try { frame.src = 'about:blank'; } catch (e) {}
-  renderOverlay(o);
-}
-function failForbidden() {
-  setStatus('нет доступа', 'bad');
-  terminal({
-    icon: 'lock', tone: 'err', title: 'Нет доступа к сессии',
-    text: 'Сессия принадлежит другому аккаунту или гостю. Войдите тем же способом либо создайте новую.',
-    primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
-    secondaryLabel: 'В кабинет', secondaryHref: '/account.html'
-  });
-}
-function failGone() {
-  setStatus('завершена', 'bad');
-  terminal({
-    icon: 'clock', tone: 'err', title: 'Сессия завершена',
-    text: 'Сервер остановил контейнер: истёк лимит времени или бездействие.',
-    primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
-    secondaryLabel: 'На главную', secondaryHref: '/'
-  });
-}
-function relaunch() {
-  stopped = false; loaded = false; sid = '';
-  if (sidChip) sidChip.classList.add('hidden');
-  if (elTimer) { elTimer.textContent = '--:--'; elTimer.classList.remove('warn-ttl'); }
-  if (btnEnd) { btnEnd.classList.add('btn-danger'); btnEnd.classList.remove('btn-ghost'); }
-  if (endLabel) endLabel.textContent = 'Завершить';
-  expiresAt = 0; attempts = 0;
-  history.replaceState(null, '', '/browser.html');
-  launch();
-}
-
-/* ---------------- статус и таймер ---------------- */
-function applyStatus(st) {
-  if (st.plan) {
-    plan = st.plan;
-    if (elPlan) { elPlan.textContent = planName(plan); elPlan.className = planClass(plan); }
-    if (adBox) adBox.style.display = plan === 'free' ? '' : 'none';
-    if (adBody && plan === 'free') adBody.innerHTML = 'Место для рекламного блока · <a href="/#plans">Pro убирает рекламу</a>';
   }
-  if (typeof st.expiresInSec === 'number') { expiresAt = Date.now() + st.expiresInSec * 1000; tickCountdown(); }
-}
-function pollStatus() {
-  if (stopped || !sid) return;
-  api('GET').then(function (st) {
-    applyStatus(st);
-    if (loaded) setStatus('активна', 'live');
-    else if (!connecting) setStatus('ожидание потока…', 'wait');
-  }).catch(function (e) {
-    if (e.status === 404) failGone();
-    else if (e.status === 403) failForbidden();
-    else setStatus('нет связи, повторяю…', 'wait');
-  });
-}
-function tickCountdown() {
-  if (!expiresAt || !elTimer) return;
-  var left = Math.round((expiresAt - Date.now()) / 1000);
-  elTimer.textContent = fmt(left);
-  elTimer.classList.toggle('warn-ttl', left <= 120);
-  if (left <= 0) {
-    setStatus('время истекло', 'bad');
-    terminal({
-      icon: 'clock', tone: 'err', title: 'Время истекло',
-      text: 'Лимит тарифа ' + planName(plan) + ' исчерпан. Запустите новую сессию.',
-      primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
-      secondaryLabel: 'Тарифы', secondaryHref: '/#plans'
-    });
-  } else if (left === 120) setStatus('осталось 2 минуты', 'wait');
-}
-
-/* ---------------- обработчики ---------------- */
-if (ovPrimary) ovPrimary.addEventListener('click', function () {
-  if (typeof primaryAction === 'function') primaryAction();
-});
-if (ovSecondary) ovSecondary.addEventListener('click', function (e) {
-  if (ovSecondary.getAttribute('href') === '#end') { e.preventDefault(); endSession(); }
-});
-if (btnRe) btnRe.addEventListener('click', function () {
-  if (stopped || !sid) return;
-  attempts = 0; connect();
-});
-if (btnFs) btnFs.addEventListener('click', function () {
-  var target = wrap || frame;
-  var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-  if (!fsEl) {
-    var req = target.requestFullscreen || target.webkitRequestFullscreen;
-    if (req) { try { req.call(target); } catch (e) {} }
-  } else {
-    var exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if (exit) { try { exit.call(document); } catch (e) {} }
+  function loadNodes() {
+    fetch('/api/nodes', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { state.nodes = d.nodes || []; buildPanel(); })
+      .catch(function () {});
   }
-});
-function syncFsLabel() {
-  var on = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-  if (fsLabel) fsLabel.textContent = on ? 'Свернуть' : 'Весь экран';
-  if (btnFs) btnFs.title = on ? 'Выйти из полного экрана' : 'Во весь экран';
-}
-document.addEventListener('fullscreenchange', syncFsLabel);
-document.addEventListener('webkitfullscreenchange', syncFsLabel);
 
-function endSession() {
-  if (!sid) { location.assign('/'); return; }
-  if (!confirm('Завершить сессию? Контейнер и все его данные будут удалены.')) return;
-  if (btnEnd) btnEnd.disabled = true;
-  setStatus('завершаю…', 'wait');
-  api('DELETE').then(function () {
-    setStatus('завершена', '');
-    terminal({
-      icon: 'check', tone: 'ok', title: 'Сессия завершена',
-      text: 'Контейнер удалён, данные стёрты. Можно запустить новую — она будет чистой.',
-      primaryLabel: 'Запустить новую сессию', onPrimary: relaunch,
-      secondaryLabel: 'На главную', secondaryHref: '/'
-    });
-  }).catch(function (e) {
-    if (btnEnd) btnEnd.disabled = false;
-    if (e.status === 404) { failGone(); return; }
-    alert('Не удалось завершить сессию: ' + e.message);
-    setStatus(loaded ? 'активна' : 'подключение…', loaded ? 'live' : 'wait');
-  });
-}
-if (btnEnd) btnEnd.addEventListener('click', function () {
-  if (stopped && !sid) { location.assign('/'); return; }
-  endSession();
-});
-
-if (btnCopySid) btnCopySid.addEventListener('click', function () {
-  var text = sid || rawSid;
-  if (!text) return;
-  var done = function () { toast('ID сессии скопирован'); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
-  else fallback();
-  function fallback() {
-    var ta = document.createElement('textarea');
-    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); done(); } catch (e) { toast('Не удалось скопировать'); }
-    ta.remove();
+  /* ---------- ввод ---------- */
+  function send(action) {
+    if (dead) return;
+    api('/input', 'POST', action).then(function () { setTimeout(shoot, 180); }).catch(function () {});
   }
-});
-
-['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (evt) {
-  window.addEventListener(evt, markActivity, { passive: true });
-});
-if (wrap) wrap.addEventListener('pointerdown', function () { markActivity(); try { frame.focus(); } catch (e) {} });
-window.addEventListener('focus', function () { markActivity(); if (!stopped && sid) pollStatus(); });
-document.addEventListener('visibilitychange', function () {
-  if (stopped) return;
-  if (document.hidden) { clearInterval(statusTimer); statusTimer = null; }
-  else { markActivity(); if (sid) { pollStatus(); restartStatusPoll(loaded ? POLL_IDLE : POLL_CONNECT); } }
-});
-window.addEventListener('online', function () {
-  if (stopped || !sid) return;
-  setStatus('связь восстановлена', 'wait'); pollStatus(); if (!loaded) connect();
-});
-window.addEventListener('offline', function () { if (!stopped) setStatus('нет сети', 'bad'); });
-window.addEventListener('beforeunload', function () { stopped = true; stopTimers(); });
-
-/* ---------------- инициализация ---------------- */
-if (elPlan) { elPlan.textContent = planName(plan); elPlan.className = planClass(plan); }
-syncFsLabel();
-setBarActive(false);
-
-if (sid) {
-  if (sidChip) sidChip.classList.remove('hidden');
-  if (sidShort) sidShort.textContent = sid.slice(0, 8) + '…' + sid.slice(-4);
-  countdownTimer = setInterval(tickCountdown, 1000);
-  keepaliveTimer = setInterval(keepalive, KEEPALIVE_EVERY);
-  pollStatus();
-  connect();
-} else {
-  setStatus(rawSid ? 'неверная ссылка' : 'готов к запуску', rawSid ? 'bad' : '');
-  if (btnEnd) { btnEnd.classList.add('btn-danger'); }
-  renderOverlay({
-    icon: 'play',
-    title: rawSid ? 'Ссылка на сессию некорректна' : 'Удалённый браузер',
-    text: rawSid
-      ? 'Адрес сессии повреждён или устарел. Запустите новую — это займёт до двух минут при первом старте.'
-      : 'Chromium работает в изолированном контейнере на сервере. Вы управляете им прямо здесь — с компьютера или телефона.',
-    primaryLabel: 'Запустить браузер', onPrimary: launch,
-    secondaryLabel: 'На главную', secondaryHref: '/',
-    hint: 'Free: 1 сессия · 1 час · 1280×800'
+  function coords(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: Math.round((e.clientX - r.left) * canvas.width / r.width), y: Math.round((e.clientY - r.top) * canvas.height / r.height) };
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    canvas.focus();
+    var p = coords(e);
+    send({ action: 'click', x: p.x, y: p.y, button: e.button === 2 ? 'right' : 'left' });
+    e.preventDefault();
   });
-}
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  canvas.addEventListener('wheel', function (e) {
+    send({ action: 'wheel', delta_x: e.deltaX, delta_y: e.deltaY });
+    e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('keydown', function (e) {
+    if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); $('address').focus(); $('address').select(); return; }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); send({ action: 'type', text: e.key }); return; }
+    e.preventDefault();
+    send({ action: 'key', key: e.key, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey });
+  });
+
+  $('address-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = $('address').value.trim();
+    if (!v) return;
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v) && !/^[\w-]+(\.[\w-]+)+/.test(v)) {
+      v = 'https://duckduckgo.com/?q=' + encodeURIComponent(v);
+    }
+    send({ action: 'navigate', url: v });
+    canvas.focus();
+  });
+  $('nav-back').onclick = function () { send({ action: 'key', key: 'Backspace', alt: true }); };
+  $('nav-forward').onclick = function () { send({ action: 'key', key: 'ArrowRight', alt: true }); };
+  $('nav-reload').onclick = function () { send({ action: 'key', key: 'F5' }); };
+  $('nx-toggle').onclick = function () { $('nx-panel').classList.toggle('hide'); };
+
+  function endSession() {
+    if (!confirm('Завершить сессию? Все её данные будут уничтожены без возможности восстановления.')) return;
+    overlay('Уничтожаю данные', 'Закрываю браузер и стираю всё содержимое сессии.', false, true);
+    api('', 'DELETE').then(function () { kill('Сессия закрыта по вашему запросу.'); })
+      .catch(function () { kill('Сессия закрыта.'); });
+  }
+  $('btn-end').onclick = endSession;
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !dead) { shoot(); refreshStatus(); } });
+  window.addEventListener('beforeunload', function () { clearInterval(shotT); clearInterval(statT); clearInterval(clockT); });
+
+  /* ---------- запуск ---------- */
+  if (window.innerWidth <= 860) $('nx-panel').classList.add('hide');
+  buildPanel();
+  refreshStatus();
+  loadNodes();
+  shoot();
+  restartShots();
+  statT = setInterval(refreshStatus, 5000);
+  clockT = setInterval(tick, 1000);
 })();
