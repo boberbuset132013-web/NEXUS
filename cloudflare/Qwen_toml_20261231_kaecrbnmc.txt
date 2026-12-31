@@ -1,0 +1,27 @@
+name = "nexus"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+# Статика (HTML/CSS/JS из server/public) раздаётся напрямую,
+# но сначала прогоняется через воркер (guard.js, TextCleaner, HeadInjector)
+[assets]
+directory = "./server/public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Durable Objects
+[durable_objects]
+bindings = [
+  { name = "SESSION_MANAGER", class_name = "SessionManager" },
+  { name = "BROWSER_SESSIONS", class_name = "NexusBrowser" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["SessionManager", "NexusBrowser"]
+
+# Простые переменные (НЕ секретные)
+[vars]
+BROWSER_NODES_FREE = "https://kykylakac-nexus.hf.space|nexus-free-token-2024|nexus-1"
+BROWSER_NODES_PAID = ""
