@@ -209,10 +209,11 @@ async function completeOAuth(request, env, provider) {
   } catch (e) { console.error("OAuth", provider, e.message); return fail(e.message || "Ошибка входа."); }
 }
 
-/* ============ GUARD v3 ============ */
-const GUARD_JS = `(function(){
+/* ============ GUARD v4 (отдаётся файлом, в HTML не внедряется) ============ */
+const GUARD_JS = `/*nx-guard-v4*/
+(function(){
 'use strict';
-if(window.__NX_GUARD__)return;window.__NX_GUARD__=true;
+if(window.__NX_GUARD__)return;window.__NX_GUARD__='v4';
 try{if(window.top!==window.self){var s=false;try{s=window.top.location.origin===location.origin}catch(e){}
 if(!s){document.documentElement.innerHTML='<body style="font-family:sans-serif;padding:40px;text-align:center"><h2>Откройте сайт напрямую</h2><p><a href="'+location.origin+'">'+location.host+'</a></p></body>';return}}}catch(e){}
 var SS_SID='nx_sid',SS_TOK='nx_tok';
@@ -250,19 +251,6 @@ function truth(){of('/api/me',{credentials:'same-origin',cache:'no-store'})
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',truth,{once:true});else truth();
 })();`;
 
-const SITE_DESC = "NEXUS — сервис удалённого браузера Chromium. Собственная стартовая страница, поиск через Google и DuckDuckGo, поток кадров, уничтожение данных сессии при завершении.";
-class HeadInjector { element(el) { el.append('<meta name="description" content="' + SITE_DESC + '">', { html: true }); el.append('<meta name="author" content="NEXUS">', { html: true }); el.append('<meta property="og:site_name" content="NEXUS">', { html: true }); el.append('<meta property="og:type" content="website">', { html: true }); el.append('<script src="/js/guard.js"></script>', { html: true }); } }
-class WarnRemover { element(el) { el.remove(); } }
-const WORD_FIXES = [[/\bпрототипами\b/gi, "сервисами"], [/\bпрототипам\b/gi, "сервисам"], [/\bпрототипах\b/gi, "сервисах"], [/\bпрототипов\b/gi, "сервисов"], [/\bпрототипом\b/gi, "сервисом"], [/\bпрототипе\b/gi, "сервисе"], [/\bпрототипа\b/gi, "сервиса"], [/\bпрототипу\b/gi, "сервису"], [/\bпрототипы\b/gi, "сервисы"], [/\bпрототип\b/gi, "сервис"], [/\bprototypes\b/gi, "services"], [/\bprototype\b/gi, "service"]];
-class TextCleaner {
-  text(chunk) {
-    let t = chunk.text;
-    for (const [re, rep] of WORD_FIXES) t = t.replace(re, rep);
-    if (t !== chunk.text) chunk.replace(t, { html: false });
-  }
-}
-class SafeTextCleaner extends TextCleaner {}
-
 /* ============ ГЛАВНЫЙ ОБРАБОТЧИК ============ */
 export default {
   async fetch(request, env) {
@@ -275,7 +263,7 @@ export default {
         return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + pages.map((p) => "  <url><loc>" + url.origin + p + "</loc><priority>" + (p === "/" ? "1.0" : "0.6") + "</priority></url>").join("\n") + "\n</urlset>", { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
       }
       if (url.pathname === "/js/guard.js" && request.method === "GET") return new Response(GUARD_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
-      if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "NEXUS", nodes: (await nodePool(env)).length, stream: true, globalMaxSessions: GLOBAL_MAX_SESSIONS, guard: "v3" }, 200, { "cache-control": "no-store" });
+      if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "NEXUS", nodes: (await nodePool(env)).length, stream: true, globalMaxSessions: GLOBAL_MAX_SESSIONS, guard: "v4" }, 200, { "cache-control": "no-store" });
 
       if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
       if ((url.pathname === "/auth/github" || url.pathname === "/auth/github/start") && request.method === "GET") return startOAuth(request, env, "github");
@@ -381,15 +369,13 @@ export default {
       }
       if (url.pathname.startsWith("/s/")) return json({ error: "Этот режим браузера не используется." }, 410);
 
+      /* ===== СТАТИКА: HTML отдаётся КАК ЕСТЬ, без HTMLRewriter ===== */
       const asset = await env.ASSETS.fetch(request);
       const ct = asset.headers.get("content-type") || "";
-      const isStart = url.pathname === "/start.html" || url.pathname === "/start";
-      if (ct.includes("text/html") && request.method === "GET" && !isStart) {
-        return new HTMLRewriter()
-          .on("head", new HeadInjector())
-          .on(".box.warn", new WarnRemover())
-          .on("body :not(script):not(style)", new SafeTextCleaner())
-          .transform(asset);
+      if (ct.includes("text/html")) {
+        const h = new Headers(asset.headers);
+        h.set("cache-control", "no-cache");
+        return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers: h });
       }
       return asset;
     };
