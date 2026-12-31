@@ -485,4 +485,218 @@ export class SessionManager extends DurableObject {
       const node = { url: item.nodeUrl, token: item.nodeToken };
       const expired = item.expiresAt <= now || now - item.lastSeenAt >= item.idleTimeoutMs;
       let alive = false;
-      if (!expired) { try { const pr = await fetch(node.url + "/node/sessions/" + item.nodeSessionId, { headers: this.hdr(node), signal: AbortSignal.timeout(8000) }); alive = pr.ok; } catch { alive
+      if (!expired) { try { const pr = await fetch(node.url + "/node/sessions/" + item.nodeSessionId, { headers: this.hdr(node), signal: AbortSignal.timeout(8000) }); alive = pr.ok; } catch { alive = false; } }
+      if (!alive || item.userId === userId) {
+        await this.ctx.storage.delete(key);
+        this.frameGate.delete(item.sessionId);
+        this.wipeNode(node, item.nodeSessionId);
+        continue;
+      }
+      othersAlive++;
+    }
+    if (othersAlive >= GLOBAL_MAX_SESSIONS) return json({ error: "Все сессии заняты. Попробуйте немного позже." }, 503);
+
+    let allowed = pool.filter((n) => plan.perks.pool === "paid" || n.tier === "free");
+    if (!allowed.length) allowed = pool.filter((n) => n.tier === "free");
+    const wanted = String(body.nodeId || "");
+    if (wanted && plan.perks.serverChoice) { const pick = allowed.find((n) => n.id === wanted); if (pick) allowed = [pick, ...allowed.filter((n) => n.id !== wanted)]; }
+    else if (plan.key === "proplus") allowed = [...allowed.filter((n) => n.tier === "paid"), ...allowed.filter((n) => n.tier === "free")];
+
+    const req = body.settings || {};
+    const resList = RESOLUTIONS[plan.key] || RESOLUTIONS.free;
+    let [w, h] = resList[resList.length - 1];
+    if (typeof req.width === "number" && typeof req.height === "number" && resList.some(([a, b]) => a === req.width && b === req.height)) { w = req.width; h = req.height; }
+    const origin = String(body.publicOrigin || "");
+    const startUrl = origin.startsWith("https://") ? origin + "/start.html" : "";
+    const settings = { width: w, height: h, quality: Math.min(90, Math.max(30, Number(req.quality) || 45)), userAgent: plan.perks.customization && typeof req.userAgent === "string" && req.userAgent.length <= 300 ? req.userAgent : "", proxy: null, startUrl };
+    if (plan.perks.proxy && req.proxy) {
+      const px = safeProxy(req.proxy);
+      if (!px) return json({ error: "Прокси указан неверно. Формат: host:port или host:port:логин:пароль" }, 400);
+      settings.proxy = px;
+    }
+
+    let created = null, lastErr = "Все сессии заняты. Попробуйте немного позже.";
+    for (const node of allowed) {
+      const health = await this.probe(node);
+      if (!health.ok) { lastErr = "Серверы просыпаются. Повторите через 20–30 секунд."; continue; }
+      if (health.busy) { lastErr = "Серверы заняты другими пользователями. Идёт переключение…"; continue; }
+      try {
+        const r = await fetch(node.url + "/node/sessions", { method: "POST", headers: this.hdr(node, true), body: JSON.stringify(settings), signal: AbortSignal.timeout(45000) });
+        if (r.status === 429) { this.nodeHealth.set(node.id, { at: Date.now(), ok: true, busy: true, sessions: health.sessions, capacity: health.capacity }); lastErr = "Все сессии заняты. Попробуйте немного позже."; continue; }
+        if (!r.ok) { lastErr = "Сервер вернул ошибку " + r.status + "."; continue; }
+        const d = await r.json();
+        if (!d || !d.sessionId) { lastErr = "Сервер не вернул сессию."; continue; }
+        created = { node, nodeSessionId: String(d.sessionId) };
+        this.nodeHealth.set(node.id, { at: Date.now(), ok: true, busy: false, sessions: health.sessions + 1, capacity: health.capacity });
+        break;
+      } catch { lastErr = "Сервер не ответил, переключаю на другой…"; }
+    }
+    if (!created) return json({ error: lastErr }, 503);
+
+    const sessionId = randomHex(6), token = randomHex(24);
+    const lifetimeMs = plan.limits.sessionMinutes * 60000;
+    const record = { sessionId, userId, ipKey, nodeUrl: created.node.url, nodeToken: created.node.token, nodeId: created.node.id, nodeLabel: created.node.label, nodeTier: created.node.tier, nodeSessionId: created.nodeSessionId, tokenHash: await hashText(token), plan: plan.key, createdAt: now, lastSeenAt: now, persistedAt: now, expiresAt: now + lifetimeMs, idleTimeoutMs: plan.limits.idleMinutes * 60000, fpsMin: plan.limits.fpsMin, fpsMax: plan.limits.fpsMax, settings, startUrl };
+    await this.ctx.storage.put("node-session:" + sessionId, record);
+    if (!origin.startsWith("https://")) {
+      await this.ctx.storage.delete("node-session:" + sessionId);
+      this.wipeNode(created.node, created.nodeSessionId);
+      return json({ error: "Некорректный адрес сайта." }, 500);
+    }
+    const rel = `/browser.html?sid=${sessionId}&token=${token}`;
+    return json({ sessionId, url: rel, shellUrl: rel, absoluteUrl: origin + rel, provider: "nexus-node", mode: "stream", node: { id: created.node.id, label: created.node.label, tier: created.node.tier }, plan: plan.key, perks: plan.perks, settings, startUrl, fps: { min: plan.limits.fpsMin, max: plan.limits.fpsMax }, expiresInSec: Math.floor(lifetimeMs / 1000), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), createdAt: now }, 200, { "set-cookie": stCookie(sessionId, token, ST_COOKIE_MAXAGE), "cache-control": "no-store" });
+  }
+  async proxyNodeSession(request) {
+    const body = await request.json().catch(() => ({}));
+    const sid = String(body.sessionId || "");
+    if (!/^[a-f0-9]{12}$/.test(sid)) return json({ error: "Некорректный идентификатор сессии." }, 400);
+    const rl = this.rlCheck("proxy", sid, 2000, 60000);
+    if (!rl.ok) return json({ error: "Слишком много запросов к сессии." }, 429, { "retry-after": String(rl.retry) });
+    const record = await this.ctx.storage.get("node-session:" + sid);
+    if (!record) return json({ error: "Сессия завершена и удалена." }, 404);
+    const ok = (h) => /^[a-f0-9]{64}$/.test(h || "") && fixedTimeEqual(h, record.tokenHash);
+    const tokenOk = ok(body.tokenHash) || ok(body.cookieTokenHash);
+    const ownerOk = Boolean(body.ownerId) && record.userId === body.ownerId;
+    if (!tokenOk && !ownerOk) return json({ error: "Нет доступа к сессии." }, 403);
+    const node = { url: record.nodeUrl, token: record.nodeToken };
+    const now = Date.now();
+    if (record.expiresAt <= now || now - record.lastSeenAt >= record.idleTimeoutMs) {
+      await this.ctx.storage.delete("node-session:" + sid);
+      this.frameGate.delete(sid);
+      this.wipeNode(node, record.nodeSessionId);
+      return json({ error: "Сессия завершена по времени или простою.", ended: true }, 410);
+    }
+    const action = String(body.action || "status");
+    const routes = { status: "", navigate: "/navigate", screenshot: "/screenshot", input: "/input", settings: "/settings" };
+    if (!(action in routes)) return json({ error: "Неизвестная операция." }, 400);
+    if (body.method === "DELETE") {
+      await this.ctx.storage.delete("node-session:" + sid);
+      this.frameGate.delete(sid);
+      this.wipeNode(node, record.nodeSessionId);
+      return json({ ok: true, wiped: true });
+    }
+    if (action === "screenshot") {
+      const gate = this.frameGate.get(sid) || { t: 0, seq: 0 };
+      const maxFps = record.fpsMax || 12;
+      const minInt = Math.floor(1000 / maxFps);
+      if (now - gate.t < minInt - 8) return json({ image: null, same: true, seq: gate.seq, url: record.lastUrl || "" }, 200, { "cache-control": "no-store" });
+    }
+    const user = record.userId.startsWith("guest:") ? null : await this.ctx.storage.get("user:" + record.userId);
+    const plan = PUBLIC_PLANS.find((p) => p.key === record.plan) || planOf(user, now);
+    let payload = body.body || {};
+    if (action === "settings") {
+      const resList = RESOLUTIONS[plan.key] || RESOLUTIONS.free;
+      const next = { ...record.settings };
+      if (typeof payload.quality === "number") next.quality = Math.min(90, Math.max(30, payload.quality));
+      if (plan.perks.customization) {
+        if (resList.some(([a, b]) => a === payload.width && b === payload.height)) { next.width = payload.width; next.height = payload.height; }
+        if (typeof payload.userAgent === "string" && payload.userAgent.length <= 300) next.userAgent = payload.userAgent;
+      }
+      if (plan.perks.proxy && typeof payload.proxy === "string") {
+        if (!payload.proxy.trim()) next.proxy = null;
+        else { const px = safeProxy(payload.proxy); if (!px) return json({ error: "Прокси указан неверно." }, 400); next.proxy = px; }
+      }
+      payload = next; record.settings = next;
+      await this.ctx.storage.put("node-session:" + sid, record);
+    }
+    const method = action === "status" || action === "screenshot" ? "GET" : "POST";
+    let target = node.url + "/node/sessions/" + record.nodeSessionId + routes[action];
+    if (action === "screenshot") {
+      const q = new URLSearchParams(String(body.query || "").replace(/^\?/, ""));
+      target += "?q=" + (record.settings.quality || 45) + "&since=" + encodeURIComponent(q.get("since") || "0") + "&wait=" + encodeURIComponent(q.get("wait") || "1200");
+    }
+    try {
+      const up = await fetch(target, { method, headers: this.hdr(node, method === "POST"), ...(method === "POST" ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(30000) });
+      if (up.status === 404 || up.status === 410) {
+        await this.ctx.storage.delete("node-session:" + sid);
+        this.frameGate.delete(sid);
+        this.wipeNode(node, record.nodeSessionId);
+        return json({ error: "Сессия завершена и удалена.", ended: true }, 410);
+      }
+      if (!up.ok) return json({ error: "Браузерный узел вернул ошибку " + up.status + "." }, up.status);
+      record.lastSeenAt = now;
+      if (now - (record.persistedAt || 0) > 15000) { record.persistedAt = now; await this.ctx.storage.put("node-session:" + sid, record); }
+      if (action === "status") {
+        const d = await up.json().catch(() => ({}));
+        return json({ ...d, sessionId: sid, plan: record.plan, perks: plan.perks, node: { id: record.nodeId, label: record.nodeLabel, tier: record.nodeTier }, settings: record.settings, startUrl: record.startUrl || "", createdAt: record.createdAt, fps: { min: record.fpsMin || 3, max: record.fpsMax || 12 }, expiresInSec: Math.max(0, Math.floor((record.expiresAt - now) / 1000)), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), resolutions: RESOLUTIONS[plan.key] || RESOLUTIONS.free }, 200, { "cache-control": "no-store" });
+      }
+      if (action === "screenshot") {
+        const d = await up.json().catch(() => null);
+        if (d) {
+          const gate = this.frameGate.get(sid) || { t: 0, seq: 0 };
+          if (d.image) { gate.t = Date.now(); gate.seq = d.seq || gate.seq; record.lastUrl = d.url || record.lastUrl; await this.ctx.storage.put("node-session:" + sid, record); }
+          this.frameGate.set(sid, gate);
+        }
+        return json(d || {}, 200, { "cache-control": "no-store" });
+      }
+      if (action === "settings") { const d = await up.json().catch(() => ({})); return json({ ok: true, settings: record.settings, ...d }, 200, { "cache-control": "no-store" }); }
+      return new Response(up.body, { status: up.status, headers: { "content-type": up.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
+    } catch { return json({ error: "Браузерный узел временно недоступен." }, 502); }
+  }
+  async saveOAuthState(request) {
+    const b = await request.json().catch(() => ({}));
+    if (!["google", "github"].includes(b.provider) || !/^[a-f0-9]{64}$/.test(b.state || "")) return json({ error: "Некорректное состояние входа." }, 400);
+    if (typeof b.codeVerifier !== "string" || b.codeVerifier.length < 43 || b.codeVerifier.length > 128) return json({ error: "Некорректный PKCE." }, 400);
+    const now = Date.now();
+    for (const [k, v] of await this.ctx.storage.list({ prefix: "oauth:" })) if (!v || v.expiresAt <= now) await this.ctx.storage.delete(k);
+    await this.ctx.storage.put("oauth:" + b.state, { provider: b.provider, codeVerifier: b.codeVerifier, expiresAt: Math.min(Number(b.expiresAt) || 0, now + OAUTH_STATE_TTL_MS) });
+    return json({ ok: true });
+  }
+  async inspectOAuthState(request) {
+    const b = await request.json().catch(() => ({}));
+    if (!/^[a-f0-9]{64}$/.test(b.state || "") || !["google", "github"].includes(b.provider)) return json({ error: "Некорректное состояние входа." }, 400);
+    const r = await this.ctx.storage.get("oauth:" + b.state);
+    if (!r || r.provider !== b.provider || r.expiresAt <= Date.now()) return json({ error: "Срок проверки входа истёк." }, 403);
+    return json({ codeVerifier: r.codeVerifier });
+  }
+  async completeOAuth(request) {
+    const b = await request.json().catch(() => ({}));
+    const p = b.profile || {};
+    if (!["google", "github"].includes(b.provider) || !/^[a-f0-9]{64}$/.test(b.state || "") || !/^[a-f0-9]{64}$/.test(b.authTokenHash || "") || !/^[a-zA-Z0-9_-]{1,128}$/.test(String(p.id || ""))) return json({ error: "Данные аккаунта некорректны." }, 400);
+    const now = Date.now();
+    const result = await this.ctx.storage.transaction(async (txn) => {
+      const sk = "oauth:" + b.state, sr = await txn.get(sk);
+      if (!sr || sr.provider !== b.provider || sr.expiresAt <= now) { await txn.delete(sk); return { error: "Срок проверки входа истёк.", status: 403 }; }
+      await txn.delete(sk);
+      const userId = b.provider + ":" + String(p.id), uk = "user:" + userId;
+      const ex = await txn.get(uk);
+      const u = ex || { id: userId, provider: b.provider, name: p.name || "Пользователь NEXUS", email: p.email || null, avatarUrl: p.avatarUrl || null, createdAt: now, lastLoginAt: now, loginCount: 0, subscription: { plan: "free", status: "active", startedAt: now, expiresAt: null, features: [], updatedAt: now }, purchases: [] };
+      u.name = p.name || u.name; u.email = p.email || u.email || null; u.avatarUrl = p.avatarUrl || u.avatarUrl || null;
+      u.lastLoginAt = now; u.loginCount = (u.loginCount || 0) + 1;
+      for (const [ak, ar] of await txn.list({ prefix: "auth:" })) if (!ar || ar.expiresAt <= now) await txn.delete(ak);
+      await txn.put(uk, u);
+      await txn.put("auth:" + b.authTokenHash, { userId, createdAt: now, expiresAt: Math.min(Number(b.authExpiresAt) || now + AUTH_TTL_MS, now + AUTH_TTL_MS) });
+      return { user: u };
+    });
+    if (result.error) return json({ error: result.error }, result.status);
+    return json({ ok: true, account: publicAccount(result.user) });
+  }
+  async getAccount(request) {
+    const b = await request.json().catch(() => ({}));
+    if (!/^[a-f0-9]{64}$/.test(b.tokenHash || "")) return json({ error: "Не авторизован." }, 401);
+    const k = "auth:" + b.tokenHash, a = await this.ctx.storage.get(k);
+    if (!a || a.expiresAt <= Date.now()) { if (a) await this.ctx.storage.delete(k); return json({ error: "Сессия входа истекла." }, 401); }
+    const u = await this.ctx.storage.get("user:" + a.userId);
+    if (!u) return json({ error: "Аккаунт не найден." }, 404);
+    if (!u.lastSeenAt || Date.now() - u.lastSeenAt > 3600000) { u.lastSeenAt = Date.now(); await this.ctx.storage.put("user:" + a.userId, u); }
+    return json({ account: publicAccount(u) });
+  }
+  async logout(request) { const b = await request.json().catch(() => ({})); if (b.tokenHash && /^[a-f0-9]{64}$/.test(b.tokenHash)) await this.ctx.storage.delete("auth:" + b.tokenHash); return json({ ok: true }); }
+  async setSubscription(request) {
+    const b = await request.json().catch(() => ({}));
+    const userId = String(b.userId || ""), plan = String(b.plan || ""), status = String(b.status || "active");
+    if (!userId || userId.length > 160 || !["free", "pro", "pro_plus", "custom"].includes(plan) || !["active", "cancelled", "expired", "pending"].includes(status)) return json({ error: "Проверьте userId, plan и status." }, 400);
+    const u = await this.ctx.storage.get("user:" + userId);
+    if (!u) return json({ error: "Пользователь не найден." }, 404);
+    const startedAt = b.startedAt == null ? Date.now() : Number(b.startedAt);
+    const expiresAt = b.expiresAt == null ? null : Number(b.expiresAt);
+    if (!Number.isFinite(startedAt) || (expiresAt !== null && !Number.isFinite(expiresAt))) return json({ error: "Даты в миллисекундах." }, 400);
+    u.subscription = { plan, status, startedAt, expiresAt, features: Array.isArray(b.features) ? b.features.filter((v) => typeof v === "string").slice(0, 50).map((v) => v.slice(0, 80)) : [], updatedAt: Date.now() };
+    if (Array.isArray(b.purchases)) u.purchases = b.purchases.filter((v) => v && typeof v === "object").slice(0, 100).map((v) => ({ id: String(v.id || randomHex(8)).slice(0, 80), title: String(v.title || "Покупка NEXUS").slice(0, 120), purchasedAt: Number.isFinite(Number(v.purchasedAt)) ? Number(v.purchasedAt) : Date.now(), expiresAt: v.expiresAt == null ? null : Number(v.expiresAt) }));
+    await this.ctx.storage.put("user:" + userId, u);
+    return json({ ok: true, account: publicAccount(u) });
+  }
+}
+
+export class NexusBrowser extends DurableObject {
+  async fetch() { return json({ error: "Контейнерный режим отключён. Используется пул узлов." }, 410); }
+}
