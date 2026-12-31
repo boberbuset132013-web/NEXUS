@@ -28,6 +28,42 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/style.css">
+<style>
+/* ================= NEXUS FOOTER (v2) ================= */
+.footer .footer-top{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:end;
+  padding:34px 0 28px;border-bottom:1px solid rgba(140,160,190,.14);
+}
+.footer .footer-brand p{margin:12px 0 0;max-width:44ch;font-size:14px;line-height:1.6}
+.footer .footer-cta{display:flex;flex-direction:column;gap:10px;align-items:flex-end;text-align:right}
+.footer .footer-cta .muted{font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+.footer .footer-links{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;
+  padding:30px 0;
+}
+.footer .footer-col h4{
+  margin:0 0 13px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;
+  color:rgba(140,160,190,.75);font-weight:600;
+}
+.footer .footer-col a{
+  display:block;padding:5px 0;color:rgba(140,160,190,.6);text-decoration:none;
+  font-size:14px;transition:color .2s;
+}
+.footer .footer-col a:hover{color:#e6edf7}
+.footer .footer-bottom{
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;
+  padding:20px 0 6px;font-size:12.5px;color:rgba(140,160,190,.55);
+}
+@media (max-width:860px){
+  .footer .footer-top{grid-template-columns:1fr;gap:22px;align-items:start}
+  .footer .footer-cta{align-items:flex-start;text-align:left}
+  .footer .footer-links{grid-template-columns:1fr 1fr;gap:22px}
+}
+@media (max-width:480px){
+  .footer .footer-links{grid-template-columns:1fr}
+  .footer .footer-bottom{flex-direction:column;gap:6px}
+}
+</style>
 <script src="/js/app.js" defer></script>
 </head>
 <body>
@@ -205,7 +241,7 @@
     <div class="container">
         <div class="section-eyebrow" data-anim="reveal">features</div>
         <h2 class="section-title" data-anim="reveal" style="--d:60ms">Возможности</h2>
-        <p class="section-sub" data-anim="reveal" style="--d:120ms">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по WebSocket.</p>
+        <p class="section-sub" data-anim="reveal" style="--d:120ms">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по защищённому каналу.</p>
 
         <div class="grid grid-3">
             <div class="card" data-anim="reveal" style="--d:0ms;--fx:-18px" data-tilt>
@@ -218,7 +254,7 @@
                 <i class="shine"></i>
                 <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" pathLength="1"></rect><line x1="12" y1="18" x2="12.01" y2="18" pathLength="1"></line></svg></div>
                 <h3>Любое устройство</h3>
-                <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем через KasmVNC, оптимизация под мобильные экраны.</p>
+                <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем, оптимизация под мобильные экраны.</p>
             </div>
             <div class="card" data-anim="reveal" style="--d:160ms;--fx:18px" data-tilt>
                 <i class="shine"></i>
@@ -236,7 +272,7 @@
                 <i class="shine"></i>
                 <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23" pathLength="1"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" pathLength="1"></path></svg></div>
                 <h3>Гибкие тарифы</h3>
-                <p>Free — для знакомства, Pro и Plus — длительные сессии, больше одновременных контейнеров и отсутствие рекламы.</p>
+                <p>Free — для знакомства, Pro и Plus — длительные сессии, кастомизация окна, свой прокси и выбор сервера.</p>
             </div>
             <div class="card" data-anim="reveal" style="--d:160ms;--fx:18px" data-tilt>
                 <i class="shine"></i>
@@ -271,7 +307,7 @@
                         <li style="--i:1">1 сессия одновременно</li>
                         <li style="--i:2">До 1 часа работы</li>
                         <li style="--i:3">Разрешение 1280×800</li>
-                        <li style="--i:4">С рекламой</li>
+                        <li style="--i:4">Смена темы оформления</li>
                     </ul>
                     <button class="btn btn-ghost" id="btn-plan-free" data-plan="free"><span class="btn-in">Начать бесплатно</span></button>
                 </div>
@@ -289,9 +325,9 @@
                 <div class="plan-body">
                     <ul>
                         <li style="--i:0">Всё из Free, без рекламы</li>
-                        <li style="--i:1">2 сессии одновременно</li>
-                        <li style="--i:2">До 6 часов работы</li>
-                        <li style="--i:3">Разрешение 1600×900</li>
+                        <li style="--i:1">До 6 часов работы</li>
+                        <li style="--i:2">Полная кастомизация окна</li>
+                        <li style="--i:3">Свой прокси и выбор сервера</li>
                     </ul>
                     <button class="btn btn-primary" id="btn-plan-pro" data-plan="pro"><span class="btn-in">Выбрать Pro</span></button>
                 </div>
@@ -309,9 +345,9 @@
                 <div class="plan-body">
                     <ul>
                         <li style="--i:0">Всё из Pro</li>
-                        <li style="--i:1">4 сессии одновременно</li>
-                        <li style="--i:2">До 12 часов работы</li>
-                        <li style="--i:3">Разрешение 1920×1080</li>
+                        <li style="--i:1">До 12 часов работы</li>
+                        <li style="--i:2">Разрешение 1920×1080</li>
+                        <li style="--i:3">Все серверы + приоритет</li>
                     </ul>
                     <button class="btn btn-primary" id="btn-plan-proplus" data-plan="proplus"><span class="btn-in">Выбрать Plus</span></button>
                 </div>
@@ -341,8 +377,46 @@
 
 <footer class="footer" data-anim="reveal">
     <div class="container">
-        <div>NEXUS — удалённый браузер. Прототип.</div>
-        <div class="muted">Не заявляем анонимность: исходящий IP — это IP сервера.</div>
+        <div class="footer-top">
+            <div class="footer-brand">
+                <a href="/" class="brand"><span>NEX</span>US</a>
+                <p class="muted">Удалённый браузер Chromium. Сессия выполняется на сервере, её данные уничтожаются при завершении.</p>
+            </div>
+            <div class="footer-cta">
+                <span class="muted">Готовы запустить?</span>
+                <button class="btn btn-primary btn-lg" id="btn-footer-start" type="button">
+                    <span class="btn-in">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+                        Открыть браузер
+                    </span>
+                </button>
+            </div>
+        </div>
+        <div class="footer-links">
+            <div class="footer-col">
+                <h4>Продукт</h4>
+                <a href="#features">Возможности</a>
+                <a href="#plans">Тарифы</a>
+                <a href="#launch">Запуск</a>
+            </div>
+            <div class="footer-col">
+                <h4>Документы</h4>
+                <a href="/privacy.html">Политика конфиденциальности</a>
+                <a href="/terms.html">Условия использования</a>
+                <a href="/contact.html">Контакты и поддержка</a>
+            </div>
+            <div class="footer-col">
+                <h4>Аккаунт</h4>
+                <a href="/account.html">Личный кабинет</a>
+                <a href="/auth/google">Войти через Google</a>
+                <a href="/auth/github">Войти через GitHub</a>
+                <a href="https://github.com/boberbuset132013-web/NEXUS" target="_blank" rel="noopener noreferrer">Исходный код</a>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <span>© 2026 NEXUS · Сервис удалённого браузера</span>
+            <span>Данные сессий уничтожаются при завершении · карта не требуется</span>
+        </div>
     </div>
 </footer>
 
@@ -797,6 +871,15 @@
         pressAt(el, r.left + r.width / 2, r.top + r.height / 2);
     });
     d.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') releasePress(); });
+
+    /* кнопка в футере запускает ту же логику, что и главная */
+    var footerBtn = $('btn-footer-start');
+    if (footerBtn) {
+        footerBtn.addEventListener('click', function () {
+            var main = $('btn-start-browser');
+            if (main) main.click();
+        });
+    }
 
     device();
 })();
