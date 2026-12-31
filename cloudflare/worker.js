@@ -10,12 +10,11 @@ const GUEST_TTL_SECONDS = 31536000;
 const ST_COOKIE = "nexus_st_";
 const ST_COOKIE_MAXAGE = 30 * 24 * 3600;
 
-const GLOBAL_MAX_SESSIONS = 20; // сколько сессий может быть забито одновременно
+const GLOBAL_MAX_SESSIONS = 20;
 
 const CSP = ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https:", "img-src 'self' data: https:", "font-src 'self' data: https:", "connect-src 'self'", "media-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-src 'self'", "frame-ancestors 'self'", "upgrade-insecure-requests"].join("; ");
 const DENY_PATH = /^\/(\.git|\.env|\.aws|node_modules|wrangler|package(-lock)?\.json|server\/src)/i;
 
-/* fps: Free 3–12, платные 3–18 */
 const PUBLIC_PLANS = [
   { key: "free", name: "Free", priceRub: 0, adFree: false,
     limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 20, resolution: "1280x800", fpsMin: 3, fpsMax: 12 },
@@ -210,7 +209,7 @@ async function completeOAuth(request, env, provider) {
   } catch (e) { console.error("OAuth", provider, e.message); return fail(e.message || "Ошибка входа."); }
 }
 
-/* ============ GUARD + ИНЖЕКТОРЫ ============ */
+/* ============ GUARD v3 ============ */
 const GUARD_JS = `(function(){
 'use strict';
 if(window.__NX_GUARD__)return;window.__NX_GUARD__=true;
@@ -253,8 +252,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 const SITE_DESC = "NEXUS — сервис удалённого браузера Chromium. Собственная стартовая страница, поиск через Google и DuckDuckGo, поток кадров, уничтожение данных сессии при завершении.";
 class HeadInjector { element(el) { el.append('<meta name="description" content="' + SITE_DESC + '">', { html: true }); el.append('<meta name="author" content="NEXUS">', { html: true }); el.append('<meta property="og:site_name" content="NEXUS">', { html: true }); el.append('<meta property="og:type" content="website">', { html: true }); el.append('<script src="/js/guard.js"></script>', { html: true }); } }
-const FOOTER_HTML = '<div style="border-top:1px solid #1c2530;margin-top:48px;padding:22px 20px 34px;text-align:center;font:14px/1.7 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#8b98a5"><div style="display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin-bottom:10px"><a href="/privacy.html" style="color:#7aa2f7;text-decoration:none">Политика конфиденциальности</a><a href="/terms.html" style="color:#7aa2f7;text-decoration:none">Условия использования</a><a href="/contact.html" style="color:#7aa2f7;text-decoration:none">Контакты и поддержка</a></div><div>© 2026 NEXUS · Сервис удалённого браузера · Данные сессии уничтожаются при завершении</div></div>';
-class FooterInjector { element(el) { el.append(FOOTER_HTML, { html: true }); } }
 class WarnRemover { element(el) { el.remove(); } }
 const WORD_FIXES = [[/\bпрототипами\b/gi, "сервисами"], [/\bпрототипам\b/gi, "сервисам"], [/\bпрототипах\b/gi, "сервисах"], [/\bпрототипов\b/gi, "сервисов"], [/\bпрототипом\b/gi, "сервисом"], [/\bпрототипе\b/gi, "сервисе"], [/\bпрототипа\b/gi, "сервиса"], [/\bпрототипу\b/gi, "сервису"], [/\bпрототипы\b/gi, "сервисы"], [/\bпрототип\b/gi, "сервис"], [/\bprototypes\b/gi, "services"], [/\bprototype\b/gi, "service"]];
 class TextCleaner {
@@ -264,6 +261,7 @@ class TextCleaner {
     if (t !== chunk.text) chunk.replace(t, { html: false });
   }
 }
+class SafeTextCleaner extends TextCleaner {}
 
 /* ============ ГЛАВНЫЙ ОБРАБОТЧИК ============ */
 export default {
@@ -276,8 +274,8 @@ export default {
         const pages = ["/", "/privacy.html", "/terms.html", "/contact.html"];
         return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + pages.map((p) => "  <url><loc>" + url.origin + p + "</loc><priority>" + (p === "/" ? "1.0" : "0.6") + "</priority></url>").join("\n") + "\n</urlset>", { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" } });
       }
-      if (url.pathname === "/js/guard.js" && request.method === "GET") return new Response(GUARD_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
-      if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "NEXUS", nodes: (await nodePool(env)).length, stream: true, globalMaxSessions: GLOBAL_MAX_SESSIONS }, 200, { "cache-control": "no-store" });
+      if (url.pathname === "/js/guard.js" && request.method === "GET") return new Response(GUARD_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
+      if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, service: "NEXUS", nodes: (await nodePool(env)).length, stream: true, globalMaxSessions: GLOBAL_MAX_SESSIONS, guard: "v3" }, 200, { "cache-control": "no-store" });
 
       if ((url.pathname === "/auth/google" || url.pathname === "/auth/google/start") && request.method === "GET") return startOAuth(request, env, "google");
       if ((url.pathname === "/auth/github" || url.pathname === "/auth/github/start") && request.method === "GET") return startOAuth(request, env, "github");
@@ -387,7 +385,11 @@ export default {
       const ct = asset.headers.get("content-type") || "";
       const isStart = url.pathname === "/start.html" || url.pathname === "/start";
       if (ct.includes("text/html") && request.method === "GET" && !isStart) {
-        return new HTMLRewriter().on("head", new HeadInjector()).on(".box.warn", new WarnRemover()).on("body", new FooterInjector()).on("body", new TextCleaner()).transform(asset);
+        return new HTMLRewriter()
+          .on("head", new HeadInjector())
+          .on(".box.warn", new WarnRemover())
+          .on("body :not(script):not(style)", new SafeTextCleaner())
+          .transform(asset);
       }
       return asset;
     };
@@ -470,7 +472,6 @@ export class SessionManager extends DurableObject {
     const pool = await nodePool(this.env);
     if (!pool.length) return json({ error: "Браузерный узел не настроен." }, 503);
 
-    /* чистим мёртвые и свои старые; считаем живые чужие для глобального лимита 20 */
     let othersAlive = 0;
     for (const [key, item] of await this.ctx.storage.list({ prefix: "node-session:" })) {
       if (!item) { await this.ctx.storage.delete(key); continue; }
@@ -486,9 +487,7 @@ export class SessionManager extends DurableObject {
       }
       othersAlive++;
     }
-    if (othersAlive >= GLOBAL_MAX_SESSIONS) {
-      return json({ error: "Все сессии заняты. Попробуйте немного позже." }, 503);
-    }
+    if (othersAlive >= GLOBAL_MAX_SESSIONS) return json({ error: "Все сессии заняты. Попробуйте немного позже." }, 503);
 
     let allowed = pool.filter((n) => plan.perks.pool === "paid" || n.tier === "free");
     if (!allowed.length) allowed = pool.filter((n) => n.tier === "free");
@@ -568,17 +567,12 @@ export class SessionManager extends DurableObject {
       this.wipeNode(node, record.nodeSessionId);
       return json({ ok: true, wiped: true });
     }
-
-    /* серверный ограничитель частоты кадров: выше максимума тарифа кадры не отдаются */
     if (action === "screenshot") {
       const gate = this.frameGate.get(sid) || { t: 0, seq: 0 };
       const maxFps = record.fpsMax || 12;
       const minInt = Math.floor(1000 / maxFps);
-      if (now - gate.t < minInt - 8) {
-        return json({ image: null, same: true, seq: gate.seq, url: record.lastUrl || "" }, 200, { "cache-control": "no-store" });
-      }
+      if (now - gate.t < minInt - 8) return json({ image: null, same: true, seq: gate.seq, url: record.lastUrl || "" }, 200, { "cache-control": "no-store" });
     }
-
     const user = record.userId.startsWith("guest:") ? null : await this.ctx.storage.get("user:" + record.userId);
     const plan = PUBLIC_PLANS.find((p) => p.key === record.plan) || planOf(user, now);
     let payload = body.body || {};
@@ -612,10 +606,8 @@ export class SessionManager extends DurableObject {
         return json({ error: "Сессия завершена и удалена.", ended: true }, 410);
       }
       if (!up.ok) return json({ error: "Браузерный узел вернул ошибку " + up.status + "." }, up.status);
-
       record.lastSeenAt = now;
       if (now - (record.persistedAt || 0) > 15000) { record.persistedAt = now; await this.ctx.storage.put("node-session:" + sid, record); }
-
       if (action === "status") {
         const d = await up.json().catch(() => ({}));
         return json({ ...d, sessionId: sid, plan: record.plan, perks: plan.perks, node: { id: record.nodeId, label: record.nodeLabel, tier: record.nodeTier }, settings: record.settings, startUrl: record.startUrl || "", createdAt: record.createdAt, fps: { min: record.fpsMin || 3, max: record.fpsMax || 12 }, expiresInSec: Math.max(0, Math.floor((record.expiresAt - now) / 1000)), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), resolutions: RESOLUTIONS[plan.key] || RESOLUTIONS.free }, 200, { "cache-control": "no-store" });
