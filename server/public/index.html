@@ -1,804 +1,1580 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0b0e14">
-<title>NEXUS — удалённый браузер</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%234f7cff'/%3E%3Cstop%20offset='1'%20stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='url(%23g)'/%3E%3Cpath%20d='M20%2044V20h6l12%2016V20h6v24h-6L26%2028v16z'%20fill='%23fff'/%3E%3C/svg%3E">
-<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%234f7cff'/%3E%3Cstop%20offset='1'%20stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='url(%23g)'/%3E%3Cpath%20d='M20%2044V20h6l12%2016V20h6v24h-6L26%2028v16z'%20fill='%23fff'/%3E%3C/svg%3E">
-<script>
-(function () {
-    var r = document.documentElement;
-    r.classList.add('anim-armed');
-    try {
-        var n = navigator, c = n.connection || {};
-        var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var cores = n.hardwareConcurrency || 4;
-        var mem = n.deviceMemory || 4;
-        var w = innerWidth;
-        if (reduce) r.classList.add('reduce');
-        if (reduce || c.saveData || /(^|\s)2g/.test(c.effectiveType || '') || cores <= 2 || mem <= 2 || (w <= 640 && cores <= 4)) r.classList.add('lite');
-        if (!matchMedia('(pointer: fine)').matches) r.classList.add('touch');
-        r.classList.add(w <= 640 ? 'dev-phone' : (w <= 1024 ? 'dev-tablet' : 'dev-desktop'));
-    } catch (e) { r.classList.add('lite', 'dev-desktop'); }
-})();
-</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>NEXUS — удалённый браузер Chromium в окне вашего браузера</title>
+<meta name="description" content="NEXUS запускает изолированную сессию Chromium на сервере и передаёт вам кадры в реальном времени. Вход через Google или GitHub, живой выбор сервера, полная кастомизация окна, уничтожение данных сессии при завершении.">
+<meta property="og:title" content="NEXUS — удалённый браузер Chromium">
+<meta property="og:description" content="Изолированная сессия Chromium на сервере. Живой выбор сервера, кастомизация окна, данные сессии уничтожаются при завершении.">
+<meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/style.css">
-<script src="/js/app.js" defer></script>
+<style>
+/* ================= NEXUS LANDING — автономный слой ================= */
+html.nx-root{scroll-behavior:smooth;background:#05070d}
+body.nx-body{
+  margin:0;background:#05070d;color:#e6edf7;
+  font:400 16px/1.65 "Space Grotesk",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  --ink:#e6edf7;--dim:#8fa0b3;--faint:#5d6f85;
+  --bg:#05070d;--bg2:#080d16;--sf:#0c1420;--sf2:#111c2b;--ln:#1c2836;--ln2:#2a3b4f;
+  --blue:#3b6dff;--blue-l:#6f97ff;--violet:#a855f7;--cyan:#22d3ee;
+  --acid:#3ddc84;--amber:#ffb020;--red:#ff4d5e;--warm:#ffd7a8;
+  --nav:70px;--r:16px;
+  --ac:#4f7cff;--ac2:#a855f7;
+}
+body.nx-body *{box-sizing:border-box}
+body.nx-body img,body.nx-body svg{max-width:100%}
+body.nx-body ::selection{background:#3b6dff55;color:#fff}
+
+/* полосы прокрутки в палитре проекта */
+body.nx-body{scrollbar-width:thin;scrollbar-color:#3b6dff #080d16}
+body.nx-body *::-webkit-scrollbar{width:11px;height:11px}
+body.nx-body *::-webkit-scrollbar-track{background:#080d16}
+body.nx-body *::-webkit-scrollbar-thumb{background:linear-gradient(#3b6dff,#a855f7);border-radius:99px;border:3px solid #080d16}
+body.nx-body *::-webkit-scrollbar-thumb:hover{background:linear-gradient(#6f97ff,#c084fc)}
+body.nx-body *::-webkit-scrollbar-corner{background:#080d16}
+
+/* фон: сетка, аврора, зерно, дрейфующий свет */
+#nx-field{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.85}
+.nx-aura{position:fixed;inset:-20vh -10vw;z-index:0;pointer-events:none;filter:blur(70px);opacity:.55}
+.nx-aura i{position:absolute;display:block;border-radius:50%;mix-blend-mode:screen;animation:nx-drift 26s ease-in-out infinite}
+.nx-aura i:nth-child(1){width:52vw;height:52vw;left:-8vw;top:-6vw;background:radial-gradient(circle at 40% 40%,#3b6dff,transparent 66%)}
+.nx-aura i:nth-child(2){width:44vw;height:44vw;right:-6vw;top:6vh;background:radial-gradient(circle at 55% 45%,#a855f7,transparent 66%);animation-delay:-9s}
+.nx-aura i:nth-child(3){width:40vw;height:40vw;left:24vw;bottom:-14vw;background:radial-gradient(circle at 50% 50%,#22d3ee,transparent 68%);animation-delay:-16s}
+.nx-aura i:nth-child(4){width:30vw;height:30vw;right:16vw;bottom:4vh;background:radial-gradient(circle at 50% 50%,#3ddc84,transparent 70%);opacity:.5;animation-delay:-4s}
+@keyframes nx-drift{0%,100%{transform:translate3d(0,0,0) scale(1)}33%{transform:translate3d(5vw,4vh,0) scale(1.12)}66%{transform:translate3d(-4vw,-3vh,0) scale(.94)}}
+.nx-grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+.nx-vig{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(130% 100% at 50% 0%,transparent 40%,#05070dcc 100%)}
+.nx-shell{position:relative;z-index:2}
+
+/* доступность */
+.nx-skip{position:absolute;left:-9999px;top:0;z-index:99;padding:12px 18px;background:#3b6dff;color:#fff;border-radius:0 0 12px 0;font-weight:600}
+.nx-skip:focus{left:0}
+body.nx-body a:focus-visible,body.nx-body button:focus-visible,body.nx-body input:focus-visible,body.nx-body select:focus-visible,body.nx-body summary:focus-visible{outline:2px solid #6f97ff;outline-offset:3px;border-radius:8px}
+
+/* навигация */
+.nx-nav{position:fixed;top:0;left:0;right:0;z-index:60;height:var(--nav);display:flex;align-items:center;gap:18px;
+  padding:0 clamp(14px,4vw,40px);background:#05070db8;backdrop-filter:blur(16px) saturate(150%);
+  border-bottom:1px solid transparent;transition:border-color .3s,background .3s,box-shadow .3s}
+.nx-nav.stuck{border-bottom-color:var(--ln);background:#05070df2;box-shadow:0 12px 40px #00000088}
+.nx-brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);font-weight:700;letter-spacing:.02em;flex:0 0 auto}
+.nx-mark{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;position:relative;
+  background:linear-gradient(140deg,#3b6dff,#a855f7 60%,#22d3ee);box-shadow:0 6px 22px #3b6dff55,inset 0 1px 0 #ffffff44}
+.nx-mark svg{width:20px;height:20px}
+.nx-mark:after{content:"";position:absolute;inset:0;border-radius:11px;border:1px solid #ffffff2e}
+.nx-brand b{font-size:19px}
+.nx-brand span{display:block;font:500 10px/1 "JetBrains Mono",monospace;color:var(--faint);letter-spacing:.18em;margin-top:3px}
+.nx-links{display:flex;align-items:center;gap:4px;margin-left:auto}
+.nx-links a{position:relative;padding:9px 13px;border-radius:10px;color:var(--dim);text-decoration:none;font-size:14px;font-weight:500;transition:.2s}
+.nx-links a:hover{color:var(--ink);background:#ffffff0a}
+.nx-links a.on{color:#fff}
+.nx-links a.on:after{content:"";position:absolute;left:13px;right:13px;bottom:2px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--blue),var(--violet))}
+.nx-nav-cta{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+#nav-right{display:flex;align-items:center}
+.nx-burger{display:none;width:42px;height:42px;border-radius:12px;border:1px solid var(--ln2);background:var(--sf);color:var(--ink);cursor:pointer;align-items:center;justify-content:center}
+.nx-burger svg{width:20px;height:20px}
+.nx-drawer{position:fixed;top:var(--nav);left:0;right:0;z-index:59;display:none;flex-direction:column;gap:2px;padding:12px clamp(14px,4vw,40px) 20px;
+  background:#070c14f7;backdrop-filter:blur(18px);border-bottom:1px solid var(--ln)}
+.nx-drawer.open{display:flex}
+.nx-drawer a{padding:13px 14px;border-radius:12px;color:var(--ink);text-decoration:none;font-weight:500;border:1px solid transparent}
+.nx-drawer a:hover{background:var(--sf);border-color:var(--ln)}
+
+/* кнопки */
+.nx-btn{display:inline-flex;align-items:center justify-content:center;gap:9px;padding:13px 22px;border-radius:99px;border:1px solid var(--ln2);
+  background:var(--sf);color:var(--ink);font:600 15px/1 "Space Grotesk",sans-serif;cursor:pointer;text-decoration:none;
+  transition:transform .18s,box-shadow .22s,border-color .22s,background .22s;white-space:nowrap}
+.nx-btn{align-items:center;justify-content:center}
+.nx-btn:hover{transform:translateY(-2px);border-color:var(--blue);box-shadow:0 12px 30px #3b6dff33}
+.nx-btn:active{transform:translateY(0)}
+.nx-btn.pri{background:linear-gradient(135deg,#3b6dff,#a855f7 70%,#22d3ee);border-color:transparent;color:#fff;box-shadow:0 10px 34px #3b6dff4d}
+.nx-btn.pri:hover{box-shadow:0 16px 44px #a855f759}
+.nx-btn.ghost{background:transparent}
+.nx-btn.sm{padding:9px 15px;font-size:13px}
+.nx-btn.wide{width:100%;justify-content:center}
+.nx-btn[disabled],.nx-btn.loading{opacity:.55;cursor:progress;transform:none}
+.nx-btn.loading .btn-in:after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;border-radius:50%;
+  border:2px solid #ffffff55;border-top-color:#fff;animation:nx-spin .8s linear infinite;vertical-align:-1px}
+@keyframes nx-spin{to{transform:rotate(360deg)}}
+body.nx-body .btn.loading{opacity:.6;pointer-events:none}
+
+/* раскладка */
+.nx-wrap{width:min(1220px,100%);margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+.nx-sec{padding:clamp(64px,9vw,124px) 0;position:relative;scroll-margin-top:calc(var(--nav) + 18px)}
+.nx-eyebrow{display:inline-flex;align-items:center;gap:9px;padding:7px 15px;border-radius:99px;border:1px solid var(--ln2);
+  background:linear-gradient(120deg,#0e1a2b,#16112a);font:600 11px/1 "JetBrains Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--blue-l)}
+.nx-eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--acid);box-shadow:0 0 10px var(--acid);display:block}
+.nx-h2{margin:18px 0 12px;font-size:clamp(28px,4.4vw,46px);line-height:1.1;font-weight:700;letter-spacing:-.02em}
+.nx-h2 em{font-style:normal;background:linear-gradient(100deg,var(--blue-l),var(--violet) 55%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.nx-lead{margin:0;max-width:64ch;color:var(--dim);font-size:clamp(15px,1.6vw,18px)}
+.nx-head{margin-bottom:clamp(30px,4vw,52px)}
+
+/* раскрытие при скролле */
+[data-reveal]{opacity:0;transform:translateY(26px);transition:opacity .7s cubic-bezier(.2,.7,.3,1),transform .7s cubic-bezier(.2,.7,.3,1)}
+[data-reveal].in{opacity:1;transform:none}
+
+/* HERO */
+#hero{padding-top:calc(var(--nav) + clamp(40px,7vw,86px));padding-bottom:clamp(40px,6vw,80px);position:relative;scroll-margin-top:var(--nav)}
+.nx-hero-grid{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1.1fr);gap:clamp(28px,4vw,60px);align-items:center}
+.nx-h1{margin:20px 0 16px;font-size:clamp(34px,6.2vw,68px);line-height:1.03;font-weight:700;letter-spacing:-.035em}
+.nx-h1 span{display:block;background:linear-gradient(104deg,#6f97ff,#a855f7 48%,#22d3ee 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.nx-hero-p{margin:0 0 26px;color:var(--dim);font-size:clamp(15px,1.8vw,19px);max-width:52ch}
+.hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.nx-hero-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.nx-chip{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:99px;border:1px solid var(--ln);background:#0b1220b3;
+  font:500 12px/1 "JetBrains Mono",monospace;color:var(--dim)}
+.nx-chip b{color:var(--ink);font-weight:700}
+.nx-chip i{width:7px;height:7px;border-radius:50%;background:var(--acid);box-shadow:0 0 9px var(--acid);display:block;animation:nx-pulse 2.4s ease-in-out infinite}
+.nx-chip.warn i{background:var(--amber);box-shadow:0 0 9px var(--amber)}
+.nx-chip.off i{background:var(--red);box-shadow:0 0 9px var(--red);animation:none}
+@keyframes nx-pulse{50%{opacity:.35}}
+body.nx-body .notice{margin-top:16px;padding:13px 16px;border-radius:13px;border:1px solid #22405c;border-left:3px solid var(--blue);
+  background:linear-gradient(120deg,#0c1a2a,#101426);color:#cfe0f5;font-size:14px}
+body.nx-body .notice.notice-warn{border-color:#4a3a12;border-left-color:var(--amber);background:linear-gradient(120deg,#1c1608,#141020);color:#ffe1ad}
+body.nx-body .hidden{display:none!important}
+
+/* окно-макет */
+.nx-view{position:relative;perspective:1400px}
+.nx-win{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--ln2);background:#0a1017;
+  box-shadow:0 40px 90px #000000b3,0 0 0 1px #ffffff0f,inset 0 1px 0 #ffffff14;transform:rotateY(-7deg) rotateX(3deg);transition:transform .5s}
+.nx-view:hover .nx-win{transform:rotateY(-3deg) rotateX(1deg)}
+.nx-win-bar{display:flex;align-items:center;gap:9px;padding:11px 13px;background:linear-gradient(180deg,#131e2c,#0d1520);border-bottom:1px solid var(--ln)}
+.nx-dots{display:flex;gap:6px}
+.nx-dots i{width:10px;height:10px;border-radius:50%;display:block}
+.nx-dots i:nth-child(1){background:#ff5f57}.nx-dots i:nth-child(2){background:#febc2e}.nx-dots i:nth-child(3){background:#28c840}
+.nx-tabs{display:flex;gap:6px;margin-left:6px;min-width:0;overflow:hidden}
+.nx-tab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:9px 9px 0 0;background:#0a1017;border:1px solid var(--ln);border-bottom:none;
+  font-size:11px;color:var(--dim);white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.nx-tab.on{background:#111d2e;color:var(--ink);border-color:var(--ln2)}
+.nx-tab i{width:6px;height:6px;border-radius:50%;background:var(--cyan);display:block;flex:0 0 auto}
+.mockup-search{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0b1220;border-bottom:1px solid var(--ln)}
+.nx-navbtn{width:28px;height:28px;flex:0 0 auto;border-radius:8px;border:1px solid var(--ln);background:#0e1622;color:var(--faint);display:grid;place-items:center;font-size:13px}
+.nx-omni{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 13px;border-radius:99px;border:1px solid var(--ln2);background:#060b12;
+  font:500 12px/1 "JetBrains Mono",monospace;color:var(--dim);overflow:hidden}
+.nx-omni svg{width:13px;height:13px;flex:0 0 auto;color:var(--acid)}
+.nx-omni span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-omni em{font-style:normal;color:var(--ink)}
+.search-go{flex:0 0 auto;padding:8px 15px;border-radius:99px;border:none;background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff;font:600 12px/1 "Space Grotesk",sans-serif;cursor:pointer;transition:.2s}
+.search-go:hover{box-shadow:0 8px 22px #3b6dff66;transform:translateY(-1px)}
+.nx-page{position:relative;aspect-ratio:16/10;background:radial-gradient(120% 120% at 50% 0%,#101c2b,#070d14);overflow:hidden}
+@supports not (aspect-ratio:16/10){.nx-page{height:0;padding-top:62.5%}}
+.nx-page-in{position:absolute;inset:0;padding:clamp(14px,2.4vw,26px);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center}
+.nx-page-logo{font-size:clamp(20px,3.4vw,34px);font-weight:700;letter-spacing:-.03em;background:linear-gradient(100deg,#6f97ff,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+.nx-page-box{width:min(360px,80%);height:34px;border-radius:99px;border:1px solid var(--ln2);background:#0b1421;display:flex;align-items:center;padding:0 14px;gap:9px}
+.nx-page-box i{width:12px;height:12px;border-radius:50%;border:2px solid var(--faint);display:block}
+.nx-caret{width:2px;height:15px;background:var(--cyan);animation:nx-blink 1.1s steps(1) infinite}
+@keyframes nx-blink{50%{opacity:0}}
+.nx-lines{width:min(420px,88%);display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.nx-lines i{display:block;height:8px;border-radius:99px;background:linear-gradient(90deg,#1b2838,#141f2e);animation:nx-shimmer 2.6s ease-in-out infinite}
+.nx-lines i:nth-child(2){width:82%;animation-delay:.2s}
+.nx-lines i:nth-child(3){width:64%;animation-delay:.4s}
+.nx-lines i:nth-child(4){width:74%;animation-delay:.6s}
+@keyframes nx-shimmer{50%{opacity:.45}}
+.nx-scan{position:absolute;left:0;right:0;height:120px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,#3b6dff1f 45%,#22d3ee2e 50%,transparent);animation:nx-scanmove 4.2s linear infinite}
+@keyframes nx-scanmove{0%{transform:translateY(-140px)}100%{transform:translateY(560px)}}
+.nx-hud{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.nx-hud span{padding:5px 10px;border-radius:8px;background:#050a11d9;border:1px solid var(--ln2);font:600 10px/1 "JetBrains Mono",monospace;color:var(--acid)}
+.nx-hud span.b{color:var(--cyan)}.nx-hud span.v{color:var(--violet)}
+.nx-badge{position:absolute;left:-14px;top:-14px;z-index:3;display:flex;align-items:center;gap:8px;padding:9px 15px;border-radius:99px;
+  background:linear-gradient(135deg,#0e1a2b,#1a1030);border:1px solid var(--ln2);box-shadow:0 14px 34px #00000099;
+  font:600 11px/1 "JetBrains Mono",monospace;color:var(--ink)}
+.nx-badge i{width:8px;height:8px;border-radius:50%;background:var(--acid);box-shadow:0 0 10px var(--acid);display:block;animation:nx-pulse 2s infinite}
+
+/* полоса доверия */
+.nx-strip{border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);background:linear-gradient(120deg,#080e17,#0d0a18,#08101a)}
+.nx-strip-in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--ln)}
+.nx-strip-in>div{padding:22px clamp(14px,2vw,26px);background:#070c14;display:flex;gap:13px;align-items:flex-start}
+.nx-strip-in svg{width:22px;height:22px;flex:0 0 auto;margin-top:2px}
+.nx-strip-in b{display:block;font-size:14px;margin-bottom:3px}
+.nx-strip-in p{margin:0;font-size:12.5px;color:var(--faint);line-height:1.5}
+
+/* возможности */
+.nx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:16px}
+.nx-card{position:relative;padding:24px;border-radius:var(--r);border:1px solid var(--ln);overflow:hidden;
+  background:linear-gradient(160deg,var(--sf),#080e16);transition:transform .3s,border-color .3s,box-shadow .3s}
+.nx-card:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--blue),var(--violet),var(--cyan));opacity:.65}
+.nx-card:hover{transform:translateY(-5px);border-color:var(--ln2);box-shadow:0 24px 54px #00000080}
+.nx-ico{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;margin-bottom:15px;border:1px solid var(--ln2);background:#0b1421}
+.nx-ico svg{width:23px;height:23px}
+.nx-card h3{margin:0 0 8px;font-size:18px;font-weight:600}
+.nx-card p{margin:0;color:var(--dim);font-size:14.5px}
+.nx-card .nx-tag{display:inline-block;margin-top:14px;padding:5px 11px;border-radius:99px;font:600 10px/1 "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase}
+.nx-tag.free{background:#0d2418;color:var(--acid);border:1px solid #1c4a30}
+.nx-tag.pro{background:#241a0d;color:var(--amber);border:1px solid #4a3a12}
+
+/* шаги */
+.nx-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;counter-reset:s}
+.nx-step{position:relative;padding:26px 22px;border-radius:var(--r);border:1px solid var(--ln);background:linear-gradient(170deg,#0c1420,#070d15)}
+.nx-step b{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;margin-bottom:14px;
+  background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff;font:700 16px/1 "JetBrains Mono",monospace;box-shadow:0 8px 24px #3b6dff44}
+.nx-step h3{margin:0 0 7px;font-size:17px}
+.nx-step p{margin:0;color:var(--dim);font-size:14px}
+.nx-step:after{content:"";position:absolute;right:-9px;top:46px;width:18px;height:2px;background:linear-gradient(90deg,var(--ln2),transparent)}
+.nx-step:last-child:after{display:none}
+
+/* серверы */
+.nx-srv-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:20px}
+.nx-srv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px}
+.nx-srv{padding:18px;border-radius:14px;border:1px solid var(--ln);background:linear-gradient(160deg,#0c1420,#080e16);position:relative;overflow:hidden}
+.nx-srv:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--acid)}
+.nx-srv.busy:before{background:var(--amber)}
+.nx-srv.off:before{background:var(--red)}
+.nx-srv-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.nx-srv-h b{font-size:15px;display:flex;align-items:center;gap:8px;min-width:0}
+.nx-srv-h b span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-srv-h i{width:8px;height:8px;border-radius:50%;background:var(--acid);box-shadow:0 0 9px var(--acid);display:block;flex:0 0 auto}
+.nx-srv.busy .nx-srv-h i{background:var(--amber);box-shadow:0 0 9px var(--amber)}
+.nx-srv.off .nx-srv-h i{background:var(--red);box-shadow:0 0 9px var(--red)}
+.nx-pill{padding:4px 10px;border-radius:99px;font:600 10px/1 "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;flex:0 0 auto}
+.nx-pill.f{background:#0d2418;color:var(--acid);border:1px solid #1c4a30}
+.nx-pill.p{background:#1a1030;color:#c9a6ff;border:1px solid #3a2a5c}
+.nx-meter{height:7px;border-radius:99px;background:#0a1220;border:1px solid var(--ln);overflow:hidden;margin:10px 0 8px}
+.nx-meter i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acid),var(--cyan));transition:width .6s}
+.nx-srv.busy .nx-meter i{background:linear-gradient(90deg,var(--amber),#ff8a3d)}
+.nx-srv-f{display:flex;justify-content:space-between;font:500 11.5px/1 "JetBrains Mono",monospace;color:var(--faint)}
+.nx-empty{padding:34px 22px;border-radius:14px;border:1px dashed var(--ln2);background:#080e16;text-align:center;color:var(--dim)}
+.nx-empty b{display:block;color:var(--ink);margin-bottom:6px}
+.nx-skel{height:118px;border-radius:14px;border:1px solid var(--ln);background:linear-gradient(100deg,#0b1220,#121c2b,#0b1220);background-size:220% 100%;animation:nx-sk 1.5s linear infinite}
+@keyframes nx-sk{0%{background-position:120% 0}100%{background-position:-120% 0}}
+
+/* СТУДИЯ */
+#studio{background:linear-gradient(180deg,#05070d,#080c15 40%,#05070d)}
+.nx-studio{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.nx-stage{position:relative;padding:clamp(14px,2.4vw,26px);border-radius:20px;border:1px solid var(--ln);overflow:hidden;
+  background:radial-gradient(130% 120% at 50% 0%,var(--st-sf,#0e1621),var(--st-bg,#070b11));transition:background .35s}
+.nx-stage.grid:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.2;
+  background-image:linear-gradient(var(--st-ln,#1e2b3a) 1px,transparent 1px),linear-gradient(90deg,var(--st-ln,#1e2b3a) 1px,transparent 1px);background-size:38px 38px}
+.nx-pv{position:relative;margin:0 auto;max-width:100%;border-radius:var(--st-r,14px);overflow:hidden;border:1px solid var(--st-ln,#1e2b3a);
+  background:var(--st-bg,#070b11);box-shadow:0 0 var(--st-glow,60px) calc(var(--st-glow,60px)/3) var(--st-ac-a,#4f7cff55),0 26px 60px #000000a6;
+  transition:border-radius .25s,box-shadow .25s}
+.nx-pv-bar{display:flex;align-items:center;gap:calc(8px*var(--st-d,1));padding:calc(10px*var(--st-d,1)) calc(12px*var(--st-d,1));
+  background:linear-gradient(180deg,var(--st-sf,#0e1621),var(--st-bg,#070b11));border-bottom:1px solid var(--st-ln,#1e2b3a)}
+.nx-pv-bar .nx-dots i{width:calc(9px*var(--st-d,1));height:calc(9px*var(--st-d,1))}
+.nx-pv-url{flex:1 1 auto;min-width:0;padding:calc(6px*var(--st-d,1)) calc(11px*var(--st-d,1));border-radius:99px;border:1px solid var(--st-ln,#1e2b3a);
+  background:var(--st-bg,#070b11);font:500 calc(11px*var(--st-d,1))/1.4 "JetBrains Mono",monospace;color:var(--st-dm,#8fa0b3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-pv-go{padding:calc(6px*var(--st-d,1)) calc(13px*var(--st-d,1));border-radius:99px;border:none;cursor:default;
+  background:linear-gradient(135deg,var(--st-ac,#4f7cff),var(--st-ac2,#a855f7));color:#fff;font:600 calc(11px*var(--st-d,1))/1.4 "Space Grotesk",sans-serif}
+.nx-pv-body{position:relative;aspect-ratio:16/10;background:radial-gradient(120% 120% at 50% 0%,var(--st-sf,#0e1621),var(--st-bg,#070b11))}
+@supports not (aspect-ratio:16/10){.nx-pv-body{height:0;padding-top:62.5%}}
+.nx-pv-in{position:absolute;inset:0;padding:calc(20px*var(--st-d,1));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(11px*var(--st-d,1));text-align:center}
+.nx-pv-logo{font-size:calc(28px*var(--st-d,1));font-weight:700;letter-spacing:-.03em;color:var(--st-tx,#e4edf7)}
+.nx-pv-logo em{font-style:normal;color:var(--st-ac,#4f7cff)}
+.nx-pv-box{width:min(340px,84%);height:calc(32px*var(--st-d,1));border-radius:99px;border:1px solid var(--st-ln,#1e2b3a);background:var(--st-bg,#070b11);display:flex;align-items:center;gap:8px;padding:0 13px}
+.nx-pv-box i{width:11px;height:11px;border-radius:50%;border:2px solid var(--st-dm,#8fa0b3);display:block;flex:0 0 auto}
+.nx-pv-box u{flex:1 1 auto;text-decoration:none;text-align:left;font:500 calc(11px*var(--st-d,1))/1 "JetBrains Mono",monospace;color:var(--st-dm,#8fa0b3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-pv-lines{width:min(400px,90%);display:flex;flex-direction:column;gap:calc(7px*var(--st-d,1))}
+.nx-pv-lines i{display:block;height:calc(7px*var(--st-d,1));border-radius:99px;background:var(--st-ln,#1e2b3a)}
+.nx-pv-lines i:nth-child(2){width:78%}.nx-pv-lines i:nth-child(3){width:60%}
+.nx-pv-scan{position:absolute;left:0;right:0;height:110px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,var(--st-ac-a,#4f7cff33) 48%,transparent);animation:nx-scanmove var(--st-dur,2.6s) linear infinite}
+.nx-pv-noise{position:absolute;inset:0;pointer-events:none;opacity:var(--st-noise,.18);mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23m)'/%3E%3C/svg%3E")}
+.nx-pv-hud{position:absolute;right:9px;bottom:9px;display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.nx-pv-hud span{padding:4px 9px;border-radius:7px;background:#050a11cc;border:1px solid var(--st-ln,#1e2b3a);font:600 10px/1 "JetBrains Mono",monospace;color:var(--st-ac,#4f7cff)}
+.nx-stage-note{margin:16px 0 0;text-align:center;font-size:13px;color:var(--faint)}
+.nx-stage-note b{color:var(--amber)}
+
+.nx-panel{position:sticky;top:calc(var(--nav) + 16px);display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - var(--nav) - 32px);overflow-y:auto;padding-right:4px}
+.nx-grp{padding:16px;border-radius:15px;border:1px solid var(--ln);background:linear-gradient(165deg,#0c1420,#080e16)}
+.nx-grp>h4{margin:0 0 12px;font:700 10.5px/1 "JetBrains Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--blue-l);display:flex;align-items:center;gap:8px}
+.nx-grp>h4:after{content:"";flex:1 1 auto;height:1px;background:linear-gradient(90deg,var(--ln2),transparent)}
+.nx-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 0}
+.nx-row label{font-size:13px;color:var(--dim);flex:1 1 auto;min-width:0}
+.nx-row output{font:700 12px/1 "JetBrains Mono",monospace;color:var(--ink);min-width:52px;text-align:right}
+.nx-ctl{width:100%;accent-color:var(--blue);background:transparent;margin:2px 0 4px}
+select.nx-ctl,input[type=text].nx-ctl{padding:9px 11px;border-radius:11px;border:1px solid var(--ln2);background:#070d15;color:var(--ink);font:500 13px/1.3 "Space Grotesk",sans-serif}
+input[type=color].nx-ctl{height:36px;padding:3px;border:1px solid var(--ln2);border-radius:11px;background:#070d15;cursor:pointer}
+input[type=range].nx-ctl{height:22px;cursor:pointer}
+.nx-sw{position:relative;width:46px;height:26px;flex:0 0 auto;border-radius:99px;border:1px solid var(--ln2);background:#070d15;cursor:pointer;transition:.22s}
+.nx-sw:after{content:"";position:absolute;left:3px;top:2px;width:18px;height:18px;border-radius:50%;background:var(--faint);transition:.22s}
+.nx-sw[aria-checked=true]{background:linear-gradient(135deg,var(--blue),var(--violet));border-color:transparent}
+.nx-sw[aria-checked=true]:after{left:23px;background:#fff}
+.nx-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.nx-acts .nx-btn{padding:10px 12px;font-size:13px;justify-content:center}
+.nx-acts .nx-btn.wide{grid-column:1/-1}
+
+/* ТАРИФЫ */
+#plans-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(276px,1fr));gap:18px;align-items:start}
+.nx-plan{position:relative;display:flex;flex-direction:column;padding:26px;border-radius:20px;border:1px solid var(--ln);
+  background:linear-gradient(170deg,#0c1420,#070d15);transition:transform .3s,border-color .3s,box-shadow .3s}
+.nx-plan:hover{transform:translateY(-6px);border-color:var(--ln2);box-shadow:0 28px 64px #00000099}
+.nx-plan.hot{border-color:#3a2a5c;background:linear-gradient(170deg,#121026,#0a0d18);box-shadow:0 0 0 1px #a855f733,0 24px 60px #a855f71f}
+.nx-plan.hot:before{content:"Выбирают чаще";position:absolute;right:18px;top:-11px;padding:5px 13px;border-radius:99px;
+  background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff;font:600 10px/1.4 "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;box-shadow:0 8px 22px #a855f755}
+.plan-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.plan-head h3{margin:0;font-size:22px;font-weight:700}
+.nx-plan-sub{margin:0 0 16px;color:var(--faint);font-size:13px}
+body.nx-body .plan-current-tag{display:inline-flex;align-items:center;gap:7px;margin:0 0 14px;padding:6px 12px;border-radius:99px;
+  background:#0d2418;border:1px solid #1c4a30;color:var(--acid);font:600 10.5px/1.4 "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase}
+.plan-price{display:flex;align-items:flex-end;gap:7px;margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--ln)}
+.plan-price .amount{font:700 clamp(34px,4.6vw,46px)/1 "Space Grotesk",sans-serif;letter-spacing:-.03em;
+  background:linear-gradient(120deg,#fff,#9fc0ff);-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+.plan-price .cur{font-size:19px;color:var(--dim);font-weight:600;padding-bottom:4px}
+.plan-price .per{font-size:12.5px;color:var(--faint);padding-bottom:6px}
+.nx-feats{list-style:none;margin:0 0 20px;padding:0;display:flex;flex-direction:column;gap:10px;flex:1 1 auto}
+.nx-feats li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#c6d3e2}
+.nx-feats svg{width:17px;height:17px;flex:0 0 auto;margin-top:3px;color:var(--acid)}
+.nx-feats li.no{color:var(--faint)}
+.nx-feats li.no svg{color:#4a5a6e}
+.nx-plan-note{margin:12px 0 0;font-size:11.5px;color:var(--faint);text-align:center;line-height:1.5}
+.nx-plans-foot{margin-top:22px;padding:16px 18px;border-radius:14px;border:1px solid #2a3b4f;background:linear-gradient(120deg,#0b1421,#100f1e);
+  display:flex;gap:13px;align-items:flex-start;font-size:13.5px;color:var(--dim)}
+.nx-plans-foot svg{width:20px;height:20px;flex:0 0 auto;color:var(--cyan);margin-top:2px}
+
+/* ДАННЫЕ + НОВАЯ КНОПКА ВНИЗУ */
+#data{background:linear-gradient(180deg,#05070d,#0a0f1a 50%,#05070d)}
+.nx-data-box{position:relative;padding:clamp(26px,4vw,48px);border-radius:24px;border:1px solid var(--ln2);overflow:hidden;
+  background:linear-gradient(150deg,#0b1524,#120f22 55%,#08131c);box-shadow:0 30px 80px #00000080}
+.nx-data-box:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background:radial-gradient(70% 90% at 88% 8%,#3ddc8422,transparent 62%),radial-gradient(60% 80% at 8% 92%,#3b6dff26,transparent 60%)}
+.nx-data-in{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:clamp(22px,3vw,44px);align-items:center}
+.nx-data-list{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:11px}
+.nx-data-list li{display:flex;gap:11px;align-items:flex-start;font-size:14.5px;color:#c6d3e2}
+.nx-data-list svg{width:18px;height:18px;flex:0 0 auto;margin-top:3px;color:var(--acid)}
+.nx-data-list li b{color:#fff;font-weight:600}
+.nx-data-card{padding:22px;border-radius:18px;border:1px solid var(--ln2);background:#060b12cc;backdrop-filter:blur(6px)}
+.nx-data-card h4{margin:0 0 12px;font:700 10.5px/1 "JetBrains Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--acid)}
+.nx-data-card p{margin:0 0 16px;font-size:13.5px;color:var(--dim)}
+.nx-bigbtn{display:flex;width:100%;align-items:center;justify-content:center;gap:12px;padding:18px 24px;border-radius:16px;border:1px solid transparent;cursor:pointer;
+  background:linear-gradient(135deg,#3ddc84,#22d3ee 55%,#3b6dff);color:#04121a;font:700 16px/1.2 "Space Grotesk",sans-serif;
+  box-shadow:0 16px 44px #22d3ee44;transition:transform .2s,box-shadow .25s}
+.nx-bigbtn:hover{transform:translateY(-3px);box-shadow:0 22px 56px #3ddc8455}
+.nx-bigbtn svg{width:22px;height:22px;flex:0 0 auto}
+.nx-data-mini{margin:14px 0 0;font-size:11.5px;color:var(--faint);text-align:center;line-height:1.55}
+#nx-info-btn{display:none!important}
+
+/* FAQ */
+.nx-faq{display:grid;gap:11px;max-width:900px}
+.nx-q{border:1px solid var(--ln);border-radius:15px;background:linear-gradient(160deg,#0c1420,#080e16);overflow:hidden;transition:border-color .25s}
+.nx-q.open{border-color:var(--ln2)}
+.nx-q>button{width:100%;display:flex;align-items:center;gap:14px;padding:18px 20px;background:none;border:none;color:var(--ink);
+  font:600 16px/1.45 "Space Grotesk",sans-serif;text-align:left;cursor:pointer}
+.nx-q>button span{flex:1 1 auto}
+.nx-q>button i{width:26px;height:26px;flex:0 0 auto;border-radius:8px;border:1px solid var(--ln2);background:#0a1220;display:grid;place-items:center;
+  color:var(--blue-l);font-style:normal;font-size:16px;transition:transform .28s,background .25s}
+.nx-q.open>button i{transform:rotate(45deg);background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff;border-color:transparent}
+.nx-a{max-height:0;overflow:hidden;transition:max-height .35s cubic-bezier(.2,.7,.3,1)}
+.nx-a>div{padding:0 20px 20px;color:var(--dim);font-size:14.5px}
+.nx-a a{color:var(--blue-l)}
+
+/* финальный CTA */
+.nx-final{position:relative;padding:clamp(34px,5vw,64px);border-radius:26px;border:1px solid var(--ln2);overflow:hidden;text-align:center;
+  background:linear-gradient(140deg,#0d1a2e,#1a1030 52%,#07161c)}
+.nx-final:before{content:"";position:absolute;inset:0;opacity:.6;pointer-events:none;
+  background:radial-gradient(60% 80% at 20% 10%,#3b6dff33,transparent 60%),radial-gradient(60% 80% at 82% 88%,#a855f733,transparent 60%)}
+.nx-final>*{position:relative}
+.nx-final h2{margin:16px 0 12px;font-size:clamp(26px,4.2vw,44px);line-height:1.1;letter-spacing:-.03em}
+.nx-final p{margin:0 auto 26px;max-width:56ch;color:var(--dim)}
+.nx-final-btns{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+
+/* футер */
+.nx-footer{border-top:1px solid var(--ln);background:#04070c;padding:44px 0 34px;margin-top:20px}
+.nx-foot-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:26px}
+.nx-foot-grid p{margin:12px 0 0;color:var(--faint);font-size:13px;max-width:36ch}
+.nx-foot-col b{display:block;font:700 10.5px/1 "JetBrains Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin-bottom:13px}
+.nx-foot-col a{display:block;padding:5px 0;color:var(--faint);text-decoration:none;font-size:13.5px;transition:.2s}
+.nx-foot-col a:hover{color:var(--blue-l)}
+.nx-foot-bot{margin-top:30px;padding-top:20px;border-top:1px solid var(--ln);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;font-size:12.5px;color:var(--faint)}
+body.nx-body>div[style*="border-top:1px solid #1c2530"]{display:none!important}
+
+/* модалка данных */
+.nx-modal{position:fixed;inset:0;z-index:120;display:none}
+.nx-modal.open{display:block}
+.nx-modal-sc{position:absolute;inset:0;background:#03060ad9;backdrop-filter:blur(9px);animation:nx-fade .25s ease}
+@keyframes nx-fade{from{opacity:0}to{opacity:1}}
+.nx-modal-pn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 24px));max-height:min(86vh,860px);
+  overflow-y:auto;border-radius:22px;border:1px solid var(--ln2);background:linear-gradient(170deg,#0b1421,#0a0f1a);
+  box-shadow:0 40px 100px #000000cc;padding:clamp(20px,3vw,32px);animation:nx-pop .3s cubic-bezier(.2,.8,.3,1)}
+@keyframes nx-pop{from{opacity:0;transform:translate(-50%,-46%) scale(.97)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.nx-modal-h{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+.nx-modal-h h3{margin:0;font-size:clamp(20px,2.6vw,26px);flex:1 1 auto;line-height:1.25}
+.nx-x{width:36px;height:36px;flex:0 0 auto;border-radius:11px;border:1px solid var(--ln2);background:#0a1220;color:var(--ink);font-size:17px;cursor:pointer;transition:.2s}
+.nx-x:hover{border-color:var(--red);color:#fff;background:#2a1216}
+.nx-modal-sub{margin:0 0 20px;color:var(--faint);font-size:13.5px}
+.nx-modal h4{margin:22px 0 9px;font:700 10.5px/1 "JetBrains Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--blue-l)}
+.nx-modal ul{margin:0;padding-left:20px}
+.nx-modal li{margin:6px 0;color:#c6d3e2;font-size:14.5px}
+.nx-note{margin:16px 0;padding:14px 16px;border-radius:13px;border:1px solid #1c4a30;border-left:3px solid var(--acid);background:#0a1a12;color:#c9ecd8;font-size:14px}
+.nx-note.b{border-color:#22405c;border-left-color:var(--blue);background:#0a1626;color:#cfe0f5}
+.nx-modal-links{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px;padding-top:18px;border-top:1px solid var(--ln)}
+.nx-modal-links a{padding:9px 14px;border-radius:11px;border:1px solid var(--ln2);background:#0a1220;color:var(--blue-l);text-decoration:none;font-size:13px;transition:.2s}
+.nx-modal-links a:hover{border-color:var(--blue);color:#fff}
+
+/* тост */
+#nx-toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);z-index:140;padding:13px 20px;border-radius:99px;
+  border:1px solid var(--ln2);background:#0b1421f2;backdrop-filter:blur(10px);color:var(--ink);font:600 13.5px/1 "Space Grotesk",sans-serif;
+  box-shadow:0 16px 40px #000000aa;opacity:0;pointer-events:none;transition:.28s;display:flex;align-items:center;gap:9px;max-width:calc(100vw - 28px)}
+#nx-toast.on{opacity:1;transform:translate(-50%,0)}
+#nx-toast i{width:8px;height:8px;border-radius:50%;background:var(--acid);box-shadow:0 0 9px var(--acid);display:block;flex:0 0 auto}
+
+/* адаптив */
+@media (max-width:1080px){
+  .nx-hero-grid{grid-template-columns:1fr;gap:34px}
+  .nx-win{transform:none}
+  .nx-studio{grid-template-columns:1fr}
+  .nx-panel{position:static;max-height:none;overflow:visible}
+  .nx-data-in{grid-template-columns:1fr}
+  .nx-foot-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:860px){
+  .nx-links{display:none}
+  .nx-burger{display:flex}
+  .nx-nav{gap:10px}
+  .nx-nav-cta .nx-btn.pri{display:none}
+  .nx-strip-in{grid-template-columns:1fr 1fr}
+  .nx-step:after{display:none}
+}
+@media (max-width:560px){
+  body.nx-body{--nav:64px}
+  .nx-brand span{display:none}
+  .nx-strip-in{grid-template-columns:1fr}
+  .nx-foot-grid{grid-template-columns:1fr}
+  .nx-acts{grid-template-columns:1fr}
+  .nx-hud{position:static;padding:8px 10px 10px;justify-content:flex-start}
+  .nx-badge{left:8px;top:-12px;font-size:10px;padding:7px 12px}
+  .nx-tabs .nx-tab:nth-child(n+3){display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html.nx-root{scroll-behavior:auto}
+  body.nx-body *,body.nx-body *:before,body.nx-body *:after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
+  [data-reveal]{opacity:1;transform:none}
+}
+</style>
 </head>
-<body>
+<body class="nx-body">
+<a class="nx-skip" href="#hero">Перейти к содержимому</a>
 
-<div class="boot-line" id="boot-line" aria-hidden="true"><i></i></div>
+<canvas id="nx-field" aria-hidden="true"></canvas>
+<div class="nx-aura" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="nx-grain" aria-hidden="true"></div>
+<div class="nx-vig" aria-hidden="true"></div>
 
-<div class="bg" aria-hidden="true">
-    <div class="bg-aurora"></div>
-    <div class="bg-depth" id="bg-depth">
-        <div class="bg-orb bg-orb-1"></div>
-        <div class="bg-orb bg-orb-2"></div>
-        <div class="bg-orb bg-orb-3"></div>
-    </div>
-    <div class="bg-stars"></div>
-    <div class="bg-stars bg-stars-b"></div>
-    <div class="bg-grid"></div>
-    <svg class="bg-circuit" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
-        <defs>
-            <linearGradient id="nx-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
-            <linearGradient id="nx-b" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#4f7cff"/></linearGradient>
-        </defs>
-        <g stroke="url(#nx-a)" stroke-width="1.4" opacity=".5">
-            <path d="M1440 120h-180l-40 40h-120l-30 30v90"/>
-            <path d="M1440 260h-90l-50 50v120l-40 40h-160"/>
-            <path d="M1180 0v70l-40 40h-90"/>
-        </g>
-        <g fill="url(#nx-a)">
-            <circle cx="1070" cy="280" r="3.4"/><circle cx="1100" cy="470" r="3.4"/>
-            <circle cx="1050" cy="110" r="3.4"/><circle cx="1260" cy="160" r="2.6"/>
-        </g>
-        <g stroke="url(#nx-b)" stroke-width="1.4" opacity=".45">
-            <path d="M0 640h150l40-40h130l30-30v-110"/>
-            <path d="M0 780h110l60 60h180"/>
-            <path d="M240 900v-80l40-40h120"/>
-        </g>
-        <g fill="url(#nx-b)">
-            <circle cx="350" cy="460" r="3.4"/><circle cx="350" cy="840" r="3.4"/>
-            <circle cx="400" cy="780" r="2.6"/><circle cx="190" cy="600" r="2.6"/>
-        </g>
-    </svg>
-    <div class="bg-vignette"></div>
-</div>
-
-<nav class="nav" id="nav">
-    <div class="nav-progress"><i id="nav-progress"></i></div>
-    <div class="container nav-inner">
-        <a href="/" class="brand"><span>NEX</span>US</a>
-        <div class="nav-links" id="nav-links">
-            <a href="/">Главная</a>
-            <a href="#features" data-section="features">Возможности</a>
-            <a href="#plans" data-section="plans">Тарифы</a>
-        </div>
-        <div class="nav-right" id="nav-right">
-            <div class="avatar" id="user-avatar"><span>N</span></div>
-        </div>
-    </div>
-</nav>
-
-<header class="hero container" id="top">
-    <div class="hero-content">
-        <div class="hero-badge" data-anim="hero" data-chain="0">
-            <span class="dot"></span>
-            Chromium работает на сервере — управляешь ты
-        </div>
-        <h1 data-anim="lines" data-chain="1">
-            <span class="line"><span style="--li:0">Твой браузер.</span></span>
-            <span class="line"><span class="grad" style="--li:1">Твои правила.</span></span>
-        </h1>
-        <p data-anim="hero" data-chain="2">Запускай полноценный удалённый Chromium прямо из NEXUS. Настоящий браузер в отдельном контейнере — с телефона, планшета или компьютера.</p>
-        <div class="hero-actions" data-anim="hero" data-chain="3">
-            <button class="btn btn-primary btn-lg" id="btn-start-browser">
-                <span class="btn-in">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
-                    Открыть браузер
-                </span>
-            </button>
-            <a href="#plans" class="btn btn-ghost btn-lg"><span class="btn-in">Смотреть тарифы</span></a>
-        </div>
-    </div>
-
-    <div class="mockup-wrap" data-parallax="0.05">
-        <div class="mockup-float">
-            <div class="mockup" data-tilt>
-                <div class="mockup-tabs" data-anim="seq" style="--ad:0ms">
-                    <div class="mockup-dots"><span class="mockup-dot red"></span><span class="mockup-dot yellow"></span><span class="mockup-dot green"></span></div>
-                    <div class="mockup-tab active" data-tab="newtab" role="button" tabindex="0" aria-pressed="true">
-                        <i class="tab-fav"></i>
-                        <span class="tab-title">Новая вкладка</span>
-                        <span class="tab-x" role="button" tabindex="-1" aria-label="Закрыть вкладку">×</span>
-                    </div>
-                    <div class="mockup-tab inactive" data-tab="youtube" role="button" tabindex="0" aria-pressed="false">
-                        <span class="tab-fav img" style="--c:255,59,48">
-                            <svg class="bico" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4.5" width="22" height="15" rx="4.6" fill="currentColor"/><path d="M10 8.5 16.4 12 10 15.5z" fill="#fff"/></svg>
-                        </span>
-                        <span class="tab-title">YouTube</span>
-                        <span class="tab-x" role="button" tabindex="-1" aria-label="Закрыть вкладку">×</span>
-                    </div>
-                    <button class="tab-new" id="mock-newtab" type="button" title="Новая вкладка" aria-label="Новая вкладка">+</button>
-                </div>
-
-                <div class="mockup-bar" data-anim="seq" style="--ad:90ms">
-                    <button class="tb-btn" type="button" title="Назад" aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
-                    <button class="tb-btn disabled" type="button" title="Вперёд" aria-label="Вперёд"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
-                    <button class="tb-btn" id="mock-reload" type="button" title="Обновить предпросмотр" aria-label="Обновить предпросмотр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button>
-                    <span class="mockup-url">
-                        <svg class="ic-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                        <span id="url-type">nexus://newtab</span>
-                    </span>
-                    <button class="tb-btn" type="button" title="В закладки" aria-label="В закладки"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
-                    <span class="mb-avatar" title="Профиль NEXUS">N</span>
-                    <button class="tb-btn" type="button" title="Меню" aria-label="Меню"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="19" r="1.7"></circle></svg></button>
-                </div>
-                <div class="mockup-load" id="mock-load"><i></i></div>
-
-                <div class="mockup-bookmarks" data-anim="seq" style="--ad:170ms">
-                    <span class="bm" style="--bi:0"><span class="bfav" style="--c:255,59,48"><svg class="bico" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4.5" width="22" height="15" rx="4.6" fill="currentColor"/><path d="M10 8.5 16.4 12 10 15.5z" fill="#fff"/></svg></span>YouTube</span>
-                    <span class="bm" style="--bi:1"><span class="bfav" style="--c:201,209,217"><svg class="bico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.2.66.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></span>GitHub</span>
-                    <span class="bm" style="--bi:2"><span class="bfav" style="--c:98,168,201"><svg class="bico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 4.5v15M18 4.5v15M6 12h12"/></svg></span>Habr</span>
-                    <span class="bm" style="--bi:3"><span class="bfav" style="--c:200,212,255"><svg class="bico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5 6.6 19 12 8.4 17.4 19 21.5 5.5"/></svg></span>Wikipedia</span>
-                    <span class="bm" style="--bi:4"><span class="bfav" style="--c:234,67,53"><svg class="bico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73l-6.545 4.905-6.545-4.905v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.907 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg></span>Gmail</span>
-                </div>
-
-                <div class="mockup-body">
-                    <div class="mini-logo" data-anim="seq" style="--ad:250ms"><span>NEX</span>US</div>
-                    <div class="mockup-search" data-anim="seq" style="--ad:320ms">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <span class="search-text">Поиск в NEXUS Search<span class="caret"></span></span>
-                        <button class="search-go" type="button" title="Искать" aria-label="Искать">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-                        </button>
-                    </div>
-                    <div class="mockup-tiles" id="mock-tiles">
-                        <div class="mockup-tile" data-anim="tile" style="--tc:255,59,48;--ad:400ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4.5" width="22" height="15" rx="4.6" fill="currentColor"/><path d="M10 8.5 16.4 12 10 15.5z" fill="#fff"/></svg></span>
-                            <span class="tile-name">YouTube</span>
-                        </div>
-                        <div class="mockup-tile" data-anim="tile" style="--tc:201,209,217;--ad:460ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.2.66.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></span>
-                            <span class="tile-name">GitHub</span>
-                        </div>
-                        <div class="mockup-tile" data-anim="tile" style="--tc:200,212,255;--ad:520ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5 6.6 19 12 8.4 17.4 19 21.5 5.5"/></svg></span>
-                            <span class="tile-name">Wikipedia</span>
-                        </div>
-                        <div class="mockup-tile" data-anim="tile" style="--tc:98,168,201;--ad:580ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 4.5v15M18 4.5v15M6 12h12"/></svg></span>
-                            <span class="tile-name">Habr</span>
-                        </div>
-                        <div class="mockup-tile" data-anim="tile" style="--tc:234,67,53;--ad:640ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73l-6.545 4.905-6.545-4.905v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.907 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg></span>
-                            <span class="tile-name">Gmail</span>
-                        </div>
-                        <div class="mockup-tile" data-anim="tile" style="--tc:52,168,83;--ad:700ms" role="button" tabindex="0">
-                            <span class="tile-ic"><svg class="bico" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.6A2.6 2.6 0 1 0 12 6.4a2.6 2.6 0 0 0 0 5.2z"/></svg></span>
-                            <span class="tile-name">Maps</span>
-                        </div>
-                    </div>
-                    <div class="mockup-scanline"></div>
-                </div>
-
-                <div class="mockup-status" data-anim="seq" style="--ad:780ms">
-                    <span class="hud-chip hud-live"><i></i>LIVE</span>
-                    <span class="hud-chip hide-s"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="20" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>Chromium 126</span>
-                    <span class="ms-spacer"></span>
-                    <span class="hud-chip hide-s"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg><b id="tick-mb">1.8</b> MB</span>
-                    <span class="hud-chip"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.82a15 15 0 0 1 20 0"></path><path d="M5 12.859a10 10 0 0 1 14 0"></path><path d="M8.5 16.429a5 5 0 0 1 7 0"></path><path d="M12 20h.01"></path></svg>WS · <b id="tick-ping">24</b> ms</span>
-                    <span class="hud-chip hud-fps"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg><b id="tick-fps">60</b> fps</span>
-                </div>
-            </div>
-        </div>
-    </div>
+<header class="nx-nav" id="nx-nav">
+  <a class="nx-brand" href="/" aria-label="NEXUS — на главную">
+    <span class="nx-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 8.5h19"/><path d="M7 13l3 3 7-6"/></svg>
+    </span>
+    <span><b>NEXUS</b><span>REMOTE CHROMIUM</span></span>
+  </a>
+  <nav class="nx-links" aria-label="Разделы страницы">
+    <a href="#features" data-nav="features">Возможности</a>
+    <a href="#how" data-nav="how">Как работает</a>
+    <a href="#servers" data-nav="servers">Серверы</a>
+    <a href="#studio" data-nav="studio">Кастомизация</a>
+    <a href="#plans" data-nav="plans">Тарифы</a>
+    <a href="#faq" data-nav="faq">Вопросы</a>
+  </nav>
+  <div class="nx-nav-cta">
+    <button class="nx-btn pri sm" type="button" id="nx-nav-start"><span class="btn-in">Открыть браузер</span></button>
+    <div id="nav-right"><a class="avatar" id="user-avatar" href="/account.html" aria-label="Личный кабинет" title="Личный кабинет"><span>N</span></a></div>
+    <button class="nx-burger" type="button" id="nx-burger" aria-label="Меню" aria-expanded="false" aria-controls="nx-drawer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </div>
 </header>
-
-<section id="features" class="section section-features">
-    <div class="container">
-        <div class="section-eyebrow" data-anim="reveal">features</div>
-        <h2 class="section-title" data-anim="reveal" style="--d:60ms">Возможности</h2>
-        <p class="section-sub" data-anim="reveal" style="--d:120ms">Это не сайт-прокладка и не iframe — это реальный удалённый браузер, к которому вы подключаетесь по WebSocket.</p>
-
-        <div class="grid grid-3">
-            <div class="card" data-anim="reveal" style="--d:0ms;--fx:-18px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" pathLength="1"></rect><line x1="8" y1="21" x2="16" y2="21" pathLength="1"></line><line x1="12" y1="17" x2="12" y2="21" pathLength="1"></line></svg></div>
-                <h3>Настоящий Chromium</h3>
-                <p>Полноценный браузерный движок в отдельном контейнере на сервере. Каждая сессия — свой контейнер, чужие сессии недоступны.</p>
-            </div>
-            <div class="card" data-anim="reveal" style="--d:80ms;--fy:32px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" pathLength="1"></rect><line x1="12" y1="18" x2="12.01" y2="18" pathLength="1"></line></svg></div>
-                <h3>Любое устройство</h3>
-                <p>Компьютер, ноутбук, планшет, телефон. Управление мышью, клавиатурой и тачем через KasmVNC, оптимизация под мобильные экраны.</p>
-            </div>
-            <div class="card" data-anim="reveal" style="--d:160ms;--fx:18px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" pathLength="1"></path></svg></div>
-                <h3>Защита и безопасность</h3>
-                <p>Сессии привязаны к вашему аккаунту или гостевому идентификатору. Подписки и покупки хранятся на сервере в базе данных.</p>
-            </div>
-            <div class="card" data-anim="reveal" style="--d:0ms;--fx:-18px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" pathLength="1"></polygon></svg></div>
-                <h3>Быстрый старт</h3>
-                <p>Одна кнопка — и сессия готова. Первый запуск занимает меньше двух минут, дальше — секунды.</p>
-            </div>
-            <div class="card" data-anim="reveal" style="--d:80ms;--fy:32px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23" pathLength="1"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" pathLength="1"></path></svg></div>
-                <h3>Гибкие тарифы</h3>
-                <p>Free — для знакомства, Pro и Plus — длительные сессии, больше одновременных контейнеров и отсутствие рекламы.</p>
-            </div>
-            <div class="card" data-anim="reveal" style="--d:160ms;--fx:18px" data-tilt>
-                <i class="shine"></i>
-                <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" pathLength="1"></path><circle cx="12" cy="7" r="4" pathLength="1"></circle></svg></div>
-                <h3>Аккаунты Google и GitHub</h3>
-                <p>Вход без пароля через OAuth. Повторный вход восстанавливает аккаунт, покупки и подписку — с любого устройства.</p>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section id="plans" class="section section-plans">
-    <div class="container">
-        <div class="section-eyebrow" data-anim="reveal">pricing</div>
-        <h2 class="section-title" data-anim="reveal" style="--d:60ms">Тарифы</h2>
-        <p class="section-sub" data-anim="reveal" style="--d:120ms">Гость и зарегистрированный Free имеют одинаковые возможности. Оплата пока не подключена — платные тарифы временно недоступны.</p>
-
-        <div class="grid grid-3 plans-grid" id="plans-grid">
-            <div class="card plan" data-anim="reveal" style="--d:0ms;--fs:.965;--pa:143,163,200;--pb:143,163,200" data-plan-card="free" data-tilt>
-                <i class="shine"></i>
-                <div class="plan-top">
-                    <div class="plan-head">
-                        <h3>Free</h3>
-                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle></svg></span>
-                    </div>
-                    <div class="plan-current-tag">Ваш текущий тариф</div>
-                    <div class="plan-price"><span class="amount">0</span>&nbsp;₽ <small>навсегда</small></div>
-                </div>
-                <div class="plan-body">
-                    <ul>
-                        <li style="--i:0">Удалённый браузер Chromium</li>
-                        <li style="--i:1">1 сессия одновременно</li>
-                        <li style="--i:2">До 1 часа работы</li>
-                        <li style="--i:3">Разрешение 1280×800</li>
-                        <li style="--i:4">С рекламой</li>
-                    </ul>
-                    <button class="btn btn-ghost" id="btn-plan-free" data-plan="free"><span class="btn-in">Начать бесплатно</span></button>
-                </div>
-            </div>
-
-            <div class="card plan plan-popular" data-anim="reveal" style="--d:100ms;--fs:.965;--pa:79,124,255;--pb:139,92,246" data-plan-card="pro" data-tilt>
-                <i class="shine"></i><i class="plan-glow"></i>
-                <div class="plan-top">
-                    <div class="plan-head">
-                        <h3>Pro</h3>
-                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>
-                    </div>
-                    <div class="plan-price"><span class="amount" data-count="200">200</span>&nbsp;₽ <small>/ мес</small></div>
-                </div>
-                <div class="plan-body">
-                    <ul>
-                        <li style="--i:0">Всё из Free, без рекламы</li>
-                        <li style="--i:1">2 сессии одновременно</li>
-                        <li style="--i:2">До 6 часов работы</li>
-                        <li style="--i:3">Разрешение 1600×900</li>
-                    </ul>
-                    <button class="btn btn-primary" id="btn-plan-pro" data-plan="pro"><span class="btn-in">Выбрать Pro</span></button>
-                </div>
-            </div>
-
-            <div class="card plan" data-anim="reveal" style="--d:200ms;--fs:.965;--pa:139,92,246;--pb:56,189,248" data-plan-card="proplus" data-tilt>
-                <i class="shine"></i>
-                <div class="plan-top">
-                    <div class="plan-head">
-                        <h3>Plus</h3>
-                        <span class="plan-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"></path><path d="M2 9h20"></path><path d="M12 21L8 9l4-6 4 6-4 12"></path></svg></span>
-                    </div>
-                    <div class="plan-price"><span class="amount" data-count="399">399</span>&nbsp;₽ <small>/ мес</small></div>
-                </div>
-                <div class="plan-body">
-                    <ul>
-                        <li style="--i:0">Всё из Pro</li>
-                        <li style="--i:1">4 сессии одновременно</li>
-                        <li style="--i:2">До 12 часов работы</li>
-                        <li style="--i:3">Разрешение 1920×1080</li>
-                    </ul>
-                    <button class="btn btn-primary" id="btn-plan-proplus" data-plan="proplus"><span class="btn-in">Выбрать Plus</span></button>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section id="launch" class="section section-cta">
-    <div class="container">
-        <div class="cta" data-anim="reveal">
-            <span class="cta-orbit"><span class="cta-orbit-in"><i></i><i></i></span></span>
-            <div class="section-eyebrow">launch</div>
-            <h2>Начни пользоваться NEXUS</h2>
-            <p class="muted mt">Никакой установки. Открой браузер прямо сейчас.</p>
-            <div class="mt row cta-row">
-                <button class="btn btn-primary btn-lg" id="btn-cta-start">
-                    <span class="btn-in">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
-                        Открыть браузер
-                    </span>
-                </button>
-            </div>
-        </div>
-    </div>
-</section>
-
-<footer class="footer" data-anim="reveal">
-    <div class="container">
-        <div>NEXUS — удалённый браузер. Прототип.</div>
-        <div class="muted">Не заявляем анонимность: исходящий IP — это IP сервера.</div>
-    </div>
-</footer>
-
-<div class="shell hidden" id="browser-shell">
-    <div class="shell-bar">
-        <a href="/" class="brand"><span>NEX</span>US</a>
-        <div class="shell-info">
-            <span id="session-status">Подключение…</span>
-            <span id="session-timer">00:00</span>
-        </div>
-        <div class="shell-spacer"></div>
-        <button class="btn btn-danger" id="btn-end"><span class="btn-in">Завершить</span></button>
-    </div>
-    <div class="shell-vnc" id="vnc-container"></div>
-    <div class="shell-ad">
-        <div class="ad-banner">
-            <span class="ad-label">Реклама</span>
-            <span>Место для рекламного блока</span>
-        </div>
-    </div>
+<div class="nx-drawer" id="nx-drawer">
+  <a href="#features">Возможности</a>
+  <a href="#how">Как работает</a>
+  <a href="#servers">Серверы</a>
+  <a href="#studio">Кастомизация</a>
+  <a href="#plans">Тарифы</a>
+  <a href="#data">Данные и приватность</a>
+  <a href="#faq">Вопросы</a>
+  <a href="/account.html">Личный кабинет</a>
 </div>
 
+<div class="nx-shell">
+<main>
+
+  <!-- ================= HERO ================= -->
+  <section class="nx-sec" id="hero">
+    <div class="nx-wrap">
+      <div class="nx-hero-grid">
+        <div>
+          <span class="nx-eyebrow" data-reveal><i></i>Удалённый браузер · сессия на сервере</span>
+          <h1 class="nx-h1" data-reveal>Chromium работает<br>на сервере.<span>Вы видите его здесь.</span></h1>
+          <p class="nx-hero-p" data-reveal>NEXUS поднимает изолированную сессию Chromium на нашем узле и передаёт вам кадры в реальном времени. Клики и клавиши уходят обратно в браузер. Ничего не устанавливается — открывается в окне вашего браузера.</p>
+          <div class="hero-actions" data-reveal>
+            <button class="nx-btn pri" type="button" id="btn-start-browser"><span class="btn-in">Открыть браузер</span></button>
+            <a class="nx-btn ghost" href="#studio">Настроить окно</a>
+            <a class="nx-btn ghost" href="#servers">Состояние серверов</a>
+          </div>
+          <div class="nx-hero-meta" data-reveal>
+            <span class="nx-chip" id="nx-chip-nodes"><i></i>узлов онлайн: <b id="nx-nodes-n">—</b></span>
+            <span class="nx-chip"><i></i>отклик узла: <b id="nx-lat">—</b></span>
+            <span class="nx-chip"><i></i>кадров/с: <b id="nx-fps-live">1.6</b></span>
+            <span class="nx-chip"><i></i>без карты и оплаты</span>
+          </div>
+        </div>
+
+        <div class="nx-view" data-reveal>
+          <span class="nx-badge"><i></i>живая сессия</span>
+          <div class="nx-win">
+            <div class="nx-win-bar">
+              <span class="nx-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="nx-tabs">
+                <span class="nx-tab on"><i></i>DuckDuckGo</span>
+                <span class="nx-tab">Wikipedia</span>
+                <span class="nx-tab">Habr</span>
+              </span>
+            </div>
+            <div class="mockup-search">
+              <span class="nx-navbtn" aria-hidden="true">←</span>
+              <span class="nx-navbtn" aria-hidden="true">→</span>
+              <span class="nx-navbtn" aria-hidden="true">⟳</span>
+              <span class="nx-omni">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="10.5" width="16" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 018 0v2.9"/></svg>
+                <span>https://<em>duckduckgo.com</em></span>
+              </span>
+              <button class="search-go" type="button">Открыть</button>
+            </div>
+            <div class="nx-page">
+              <div class="nx-page-in">
+                <div class="nx-page-logo">DuckDuckGo</div>
+                <div class="nx-page-box"><i aria-hidden="true"></i><span class="nx-caret" aria-hidden="true"></span></div>
+                <div class="nx-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              </div>
+              <div class="nx-scan" aria-hidden="true"></div>
+              <div class="nx-hud" aria-hidden="true">
+                <span>JPEG · q60</span><span class="b">1280×800</span><span class="v">isolated</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ПОЛОСА ДОВЕРИЯ ================= -->
+  <section class="nx-strip">
+    <div class="nx-strip-in">
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>
+        <div><b>Данные сессии уничтожаются</b><p>Контекст браузера, cookie, кеш и формы стираются при завершении. Восстановить их нельзя.</p></div>
+      </div>
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.4"/><path d="M8 10.5V7.6a4 4 0 018 0v2.9"/></svg>
+        <div><b>Доступ только по токену</b><p>Сессия защищена случайным токеном и HttpOnly-cookie. Без них — отказ в доступе.</p></div>
+      </div>
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 17l-4-5 4-5M16 7l4 5-4 5M13.5 5l-3 14"/></svg>
+        <div><b>Открытый исходный код</b><p>Логику обработки данных и защиты сессий можно проверить в публичном репозитории.</p></div>
+      </div>
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ffb020" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.6"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>
+        <div><b>Карта не нужна</b><p>Free доступен сразу. Платёжная система не подключена — деньги не списываются.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ВОЗМОЖНОСТИ ================= -->
+  <section class="nx-sec" id="features">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Возможности</span>
+        <h2 class="nx-h2">Настоящий браузер, <em>а не картинка</em></h2>
+        <p class="nx-lead">На узле работает полноценный Chromium. Вы получаете кадры и управляете им: переходите по адресам, кликаете, скроллите, печатаете, используете сочетания клавиш.</p>
+      </div>
+      <div class="nx-cards">
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#6f97ff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 8.5h19M6 6.2h.01M9 6.2h.01"/></svg></span>
+          <h3>Изолированный контекст</h3>
+          <p>Каждая сессия — отдельный контекст браузера со своими cookie и кешем. Сессии разных людей не пересекаются.</p>
+          <span class="nx-tag free">все тарифы</span>
+        </article>
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg></span>
+          <h3>Живой поток кадров</h3>
+          <p>Частоту и качество кадра вы регулируете сами: от экономного режима до плавной картинки под быстрый интернет.</p>
+          <span class="nx-tag free">все тарифы</span>
+        </article>
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+          <h3>Пул узлов и автопереключение</h3>
+          <p>Если узел занят другим пользователем, NEXUS пробует следующий свободный. Состояние узлов видно на странице.</p>
+          <span class="nx-tag free">все тарифы</span>
+        </article>
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></span>
+          <h3>Полная кастомизация окна</h3>
+          <p>Тема, акцент, скругления, плотность интерфейса, свечение, сетка, разрешение и User-Agent — всё меняется на ходу.</p>
+          <span class="nx-tag pro">pro и plus</span>
+        </article>
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb020" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 9.5h17.6M3.2 14.5h17.6"/><path d="M12 3c2.6 3 2.6 15 0 18M12 3c-2.6 3-2.6 15 0 18"/></svg></span>
+          <h3>Свой прокси для сессии</h3>
+          <p>Подключите HTTP или SOCKS5-прокси, и трафик сессии пойдёт через него. Меняется без пересоздания окна.</p>
+          <span class="nx-tag pro">pro и plus</span>
+        </article>
+        <article class="nx-card" data-reveal>
+          <span class="nx-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#ff4d5e" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3.5v5c0 5-3.4 8.6-8 9.5-4.6-.9-8-4.5-8-9.5v-5L12 3z"/><path d="M9 12.2l2.2 2.2L15.4 10"/></svg></span>
+          <h3>Защита доступа</h3>
+          <p>Проверка источника запросов, лимиты частоты, запрет внутренних адресов, политика безопасности содержимого и HTTPS.</p>
+          <span class="nx-tag free">все тарифы</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= КАК РАБОТАЕТ ================= -->
+  <section class="nx-sec" id="how">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Как работает</span>
+        <h2 class="nx-h2">Четыре шага <em>до первого кадра</em></h2>
+        <p class="nx-lead">Между нажатием кнопки и картинкой на экране — создание сессии на свободном узле, выдача токена и первый снимок страницы.</p>
+      </div>
+      <div class="nx-steps">
+        <article class="nx-step" data-reveal><b>01</b><h3>Нажимаете «Открыть браузер»</h3><p>Можно без входа: сервис выдаст случайный технический идентификатор в cookie, чтобы ограничить число сессий.</p></article>
+        <article class="nx-step" data-reveal><b>02</b><h3>Выбирается свободный узел</h3><p>Проверяется занятость. Если узел занят — запрос уходит на следующий. Вы видите, какой узел выбран.</p></article>
+        <article class="nx-step" data-reveal><b>03</b><h3>Chromium открывает страницу</h3><p>Создаётся изолированный контекст, задаются разрешение и User-Agent, при платном тарифе — ваш прокси.</p></article>
+        <article class="nx-step" data-reveal><b>04</b><h3>Кадры идут к вам</h3><p>Клики, скролл и клавиши возвращаются в браузер. Таймер показывает остаток времени сессии.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= СЕРВЕРЫ ================= -->
+  <section class="nx-sec" id="servers">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Инфраструктура</span>
+        <h2 class="nx-h2">Состояние узлов <em>в реальном времени</em></h2>
+        <p class="nx-lead">Данные ниже приходят с самого сервиса. Занятый узел пропускается автоматически — вам не нужно выбирать вручную.</p>
+      </div>
+      <div class="nx-srv-top" data-reveal>
+        <span class="nx-chip" id="nx-srv-summary"><i></i>опрашиваю узлы…</span>
+        <button class="nx-btn sm" type="button" id="nx-srv-refresh">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.6 6.4"/><path d="M20 4.5V11h-6"/></svg>
+          Обновить
+        </button>
+      </div>
+      <div class="nx-srv-grid" id="nx-srv-grid" data-reveal>
+        <div class="nx-skel"></div><div class="nx-skel"></div><div class="nx-skel"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= СТУДИЯ ================= -->
+  <section class="nx-sec" id="studio">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Кастомизация</span>
+        <h2 class="nx-h2">Настройте окно <em>прямо сейчас</em></h2>
+        <p class="nx-lead">Это тот же движок оформления, что работает внутри сессии. Настройки сохраняются в этом браузере и подхватываются, когда вы откроете сессию. На Free применяется базовое оформление, полный набор доступен на Pro и Plus.</p>
+      </div>
+
+      <div class="nx-studio">
+        <div>
+          <div class="nx-stage grid" id="nx-stage" data-reveal>
+            <div class="nx-pv" id="nx-pv">
+              <div class="nx-pv-bar">
+                <span class="nx-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="nx-pv-url" id="nx-pv-url">https://duckduckgo.com</span>
+                <span class="nx-pv-go">Перейти</span>
+              </div>
+              <div class="nx-pv-body" id="nx-pv-body">
+                <div class="nx-pv-in">
+                  <div class="nx-pv-logo">Duck<em>Duck</em>Go</div>
+                  <div class="nx-pv-box"><i aria-hidden="true"></i><u>поиск без слежки за вами на этой странице</u></div>
+                  <div class="nx-pv-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+                </div>
+                <div class="nx-pv-scan" id="nx-pv-scan" aria-hidden="true"></div>
+                <div class="nx-pv-noise" id="nx-pv-noise" aria-hidden="true"></div>
+                <div class="nx-pv-hud" aria-hidden="true">
+                  <span id="nx-pv-res">1280×800</span><span id="nx-pv-q">q60</span><span id="nx-pv-fps">1.6 fps</span>
+                </div>
+              </div>
+            </div>
+            <p class="nx-stage-note">Предпросмотр оформления. <b>Внутри сессии</b> эти же параметры применяются к настоящему окну браузера.</p>
+          </div>
+        </div>
+
+        <aside class="nx-panel" aria-label="Панель настройки окна">
+          <div class="nx-grp">
+            <h4>Палитра</h4>
+            <div class="nx-row"><label for="c-theme">Тема</label></div>
+            <select class="nx-ctl" id="c-theme">
+              <option value="midnight">Midnight · синий</option>
+              <option value="aurora">Aurora · зелёный</option>
+              <option value="ember">Ember · оранжевый</option>
+              <option value="slate">Slate · графит</option>
+              <option value="contrast">Contrast · жёлтый</option>
+            </select>
+            <div class="nx-row"><label for="c-accent">Акцент</label><input type="color" class="nx-ctl" id="c-accent" value="#4f7cff" style="width:78px;flex:0 0 auto"></div>
+          </div>
+
+          <div class="nx-grp">
+            <h4>Геометрия</h4>
+            <div class="nx-row"><label for="c-radius">Скругление</label><output id="o-radius">14px</output></div>
+            <input type="range" class="nx-ctl" id="c-radius" min="0" max="28" step="1" value="14">
+            <div class="nx-row"><label for="c-density">Плотность</label><output id="o-density">100%</output></div>
+            <input type="range" class="nx-ctl" id="c-density" min="80" max="130" step="5" value="100">
+            <div class="nx-row"><label for="c-glow">Свечение</label><output id="o-glow">60</output></div>
+            <input type="range" class="nx-ctl" id="c-glow" min="0" max="120" step="5" value="60">
+            <div class="nx-row"><label id="lbl-grid">Сетка на фоне</label><button class="nx-sw" type="button" id="c-grid" role="switch" aria-checked="true" aria-labelledby="lbl-grid"></button></div>
+          </div>
+
+          <div class="nx-grp">
+            <h4>Поток кадров</h4>
+            <div class="nx-row"><label for="c-fps">Частота</label><output id="o-fps">1.6 fps</output></div>
+            <input type="range" class="nx-ctl" id="c-fps" min="0.4" max="4" step="0.2" value="1.6">
+            <div class="nx-row"><label for="c-quality">Качество кадра</label><output id="o-quality">60</output></div>
+            <input type="range" class="nx-ctl" id="c-quality" min="30" max="90" step="5" value="60">
+            <div class="nx-row"><label for="c-fit">Вписывание</label></div>
+            <select class="nx-ctl" id="c-fit"><option value="contain">Целиком</option><option value="cover">Заполнить</option></select>
+          </div>
+
+          <div class="nx-grp">
+            <h4>Окно браузера</h4>
+            <div class="nx-row"><label for="c-res">Разрешение</label></div>
+            <select class="nx-ctl" id="c-res">
+              <option value="1280x800">1280 × 800</option>
+              <option value="1600x900">1600 × 900</option>
+              <option value="1920x1080">1920 × 1080</option>
+            </select>
+            <div class="nx-row"><label for="c-motion">Скорость анимации</label><output id="o-motion">100%</output></div>
+            <input type="range" class="nx-ctl" id="c-motion" min="0" max="200" step="10" value="100">
+          </div>
+
+          <div class="nx-grp">
+            <h4>Действия</h4>
+            <div class="nx-acts">
+              <button class="nx-btn" type="button" id="c-reset">Сброс</button>
+              <button class="nx-btn" type="button" id="c-random">Случайно</button>
+              <button class="nx-btn wide" type="button" id="c-export">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+                Экспорт настроек
+              </button>
+              <button class="nx-btn pri wide" type="button" id="c-apply">Открыть сессию с этими настройками</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ТАРИФЫ ================= -->
+  <section class="nx-sec" id="plans">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Тарифы</span>
+        <h2 class="nx-h2">Одна сессия. <em>Разная глубина настройки.</em></h2>
+        <p class="nx-lead">Количество одновременных сессий одинаковое на всех тарифах — одна. Разница во времени работы, кастомизации, своём прокси и выборе узла.</p>
+      </div>
+
+      <div id="plans-grid">
+        <article class="nx-plan" data-plan-card="free" data-reveal>
+          <div class="plan-head"><h3>Free</h3><span class="nx-pill f">старт</span></div>
+          <p class="nx-plan-sub">Попробовать без входа и без карты</p>
+          <div class="plan-price"><span class="amount" data-count="0">0</span><span class="cur">₽</span><span class="per">/ месяц</span></div>
+          <ul class="nx-feats">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>1 изолированная сессия</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>60 минут работы сессии</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Автозавершение после 20 минут простоя</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Разрешение 1280×800</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Автовыбор свободного узла</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Уничтожение данных при завершении</li>
+            <li class="no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Кастомизация, прокси, выбор узла</li>
+          </ul>
+          <button class="nx-btn wide" type="button" data-plan="free"><span class="btn-in">Начать бесплатно</span></button>
+          <p class="nx-plan-note">Реклама в интерфейсе · вход не обязателен</p>
+        </article>
+
+        <article class="nx-plan hot" data-plan-card="pro" data-reveal>
+          <div class="plan-head"><h3>Pro</h3><span class="nx-pill p">гибко</span></div>
+          <p class="nx-plan-sub">Своя настройка окна и свой прокси</p>
+          <div class="plan-price"><span class="amount" data-count="200">200</span><span class="cur">₽</span><span class="per">/ месяц</span></div>
+          <ul class="nx-feats">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>1 сессия без рекламы</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>6 часов работы сессии</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Автозавершение после 60 минут простоя</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Разрешение до 1600×900</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Полная кастомизация интерфейса</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Свой HTTP / SOCKS5-прокси</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Ручной выбор узла и расширенный пул</li>
+          </ul>
+          <button class="nx-btn pri wide" type="button" data-plan="pro"><span class="btn-in">Выбрать Pro</span></button>
+          <p class="nx-plan-note">Активация после подключения оплаты</p>
+        </article>
+
+        <article class="nx-plan" data-plan-card="proplus" data-reveal>
+          <div class="plan-head"><h3>Plus</h3><span class="nx-pill p">максимум</span></div>
+          <p class="nx-plan-sub">Самые длинные сессии и приоритет</p>
+          <div class="plan-price"><span class="amount" data-count="399">399</span><span class="cur">₽</span><span class="per">/ месяц</span></div>
+          <ul class="nx-feats">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Всё из Pro</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>12 часов работы сессии</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Автозавершение после 120 минут простоя</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Разрешение до 1920×1080</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Все узлы пула</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Приоритет при высокой загрузке</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>Экспорт конфигурации окна</li>
+          </ul>
+          <button class="nx-btn wide" type="button" data-plan="proplus"><span class="btn-in">Выбрать Plus</span></button>
+          <p class="nx-plan-note">Активация после подключения оплаты</p>
+        </article>
+      </div>
+
+      <div class="nx-plans-foot" data-reveal>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+        <div>Платные тарифы активируются только после подтверждённой оплаты. Платёжная система пока не подключена, поэтому доступен Free — деньги не списываются и карта не требуется.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ДАННЫЕ + КНОПКА ВНИЗУ ================= -->
+  <section class="nx-sec" id="data">
+    <div class="nx-wrap">
+      <div class="nx-data-box" data-reveal>
+        <div class="nx-data-in">
+          <div>
+            <span class="nx-eyebrow"><i></i>Данные</span>
+            <h2 class="nx-h2">Что берётся <em>и что удаляется</em></h2>
+            <p class="nx-lead">Мы собираем минимум, необходимый для работы. Ниже — короткая выжимка; полный текст в политике конфиденциальности.</p>
+            <ul class="nx-data-list">
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg><span><b>При входе через Google или GitHub:</b> имя профиля, email, ссылка на аватар, технический ID аккаунта.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg><span><b>Пароли не получаем:</b> их проверяет сам провайдер. Доступ отзывается в его настройках.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg><span><b>IP-адрес:</b> хранится только необратимый хеш SHA-256, до часа, для защиты от перегрузки.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg><span><b>Кадры и страницы:</b> идут в оперативную память и на диск не пишутся.</span></li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg><span><b>Реклама и аналитика:</b> сторонние трекеры и счётчики не подключены.</span></li>
+            </ul>
+          </div>
+          <div class="nx-data-card">
+            <h4>После завершения сессии</h4>
+            <p>Закрывается изолированный контекст браузера вместе с его cookie, кешем, историей и формами. Запись о сессии и её токен удаляются на сервере, ссылка перестаёт работать навсегда. Содержимое завершённой сессии нигде не сохраняется — прочитать его afterwards нельзя.</p>
+            <button class="nx-bigbtn" type="button" id="nx-data-open" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 11.5h1V16h1"/></svg>
+              Что мы собираем — подробно
+            </button>
+            <p class="nx-data-mini">Откроется окно с полным перечнем данных, сроками хранения и способами удаления.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FAQ ================= -->
+  <section class="nx-sec" id="faq">
+    <div class="nx-wrap">
+      <div class="nx-head" data-reveal>
+        <span class="nx-eyebrow"><i></i>Вопросы</span>
+        <h2 class="nx-h2">Коротко <em>по существу</em></h2>
+      </div>
+      <div class="nx-faq" id="nx-faq">
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Нужно ли что-то устанавливать?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Нет. Chromium запускается на нашем узле, а вы получаете кадры в обычном окне браузера. Ни расширений, ни клиентов, ни Docker на вашей стороне не требуется.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Сколько сессий можно открыть одновременно?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Одну на всех тарифах. Если у вас уже есть активная сессия, при новом запуске старая завершается и её данные уничтожаются. Тарифы отличаются временем работы и глубиной настройки, а не количеством сессий.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Что происходит, если узел занят?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Запрос автоматически уходит на следующий свободный узел пула. Состояние узлов и их занятость показаны в разделе <a href="#servers">«Серверы»</a>. На Pro и Plus доступен расширенный пул и ручной выбор узла.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Можно ли восстановить завершённую сессию?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Нет. Контекст браузера закрывается вместе с cookie, кешем и формами, кадры на диск не пишутся, запись и токен сессии удаляются. Ссылка перестаёт работать, содержимое не сохраняется ни в каком виде.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>NEXUS скрывает меня от сайтов?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Нет. Сервис не предназначен для обхода идентификации: сайты видят запросы со стороны узла и могут применять свои проверки. Если вам нужен другой исходящий адрес, на Pro и Plus можно подключить собственный прокси для сессии.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Почему платный тариф нельзя оформить сейчас?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Платёжная система не подключена, а активировать тариф без подтверждённой оплаты нельзя — это защита от подделки подписки. Free работает полностью и без карты. Об изменениях сообщим на сайте.</div></div>
+        </div>
+        <div class="nx-q" data-reveal>
+          <button type="button" aria-expanded="false"><span>Куда сообщать о проблеме или уязвимости?</span><i aria-hidden="true">+</i></button>
+          <div class="nx-a"><div>Через публичный трекер проекта на странице <a href="/contact.html">«Контакты»</a>. Для уязвимостей создайте обращение с заголовком «Безопасность» без технических деталей — мы свяжемся с вами и согласуем раскрытие после исправления.</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ФИНАЛЬНЫЙ CTA ================= -->
+  <section class="nx-sec">
+    <div class="nx-wrap">
+      <div class="nx-final" data-reveal>
+        <span class="nx-eyebrow"><i></i>Готово к запуску</span>
+        <h2>Откройте Chromium<br>в окне браузера</h2>
+        <p>Без установки, без карты и без входа. Настройте окно в студии — оформление подхватится в сессии.</p>
+        <div class="nx-final-btns">
+          <button class="nx-btn pri" type="button" id="btn-cta-start"><span class="btn-in">Открыть браузер</span></button>
+          <a class="nx-btn ghost" href="#studio">Настроить окно</a>
+          <a class="nx-btn ghost" href="/privacy.html">Политика конфиденциальности</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="nx-footer">
+  <div class="nx-wrap">
+    <div class="nx-foot-grid">
+      <div>
+        <a class="nx-brand" href="/">
+          <span class="nx-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 8.5h19"/><path d="M7 13l3 3 7-6"/></svg></span>
+          <span><b>NEXUS</b><span>REMOTE CHROMIUM</span></span>
+        </a>
+        <p>Сервис удалённого браузера. Сессия выполняется на сервере, её данные уничтожаются при завершении.</p>
+      </div>
+      <div class="nx-foot-col">
+        <b>Продукт</b>
+        <a href="#features">Возможности</a>
+        <a href="#how">Как работает</a>
+        <a href="#servers">Состояние узлов</a>
+        <a href="#studio">Кастомизация</a>
+        <a href="#plans">Тарифы</a>
+      </div>
+      <div class="nx-foot-col">
+        <b>Документы</b>
+        <a href="/privacy.html">Политика конфиденциальности</a>
+        <a href="/terms.html">Условия использования</a>
+        <a href="/contact.html">Контакты и поддержка</a>
+        <a href="#data">Какие данные берутся</a>
+      </div>
+      <div class="nx-foot-col">
+        <b>Аккаунт</b>
+        <a href="/account.html">Личный кабинет</a>
+        <a href="/auth/google">Войти через Google</a>
+        <a href="/auth/github">Войти через GitHub</a>
+        <a href="https://github.com/boberbuset132013-web/NEXUS" target="_blank" rel="noopener noreferrer">Исходный код</a>
+      </div>
+    </div>
+    <div class="nx-foot-bot">
+      <span>© 2026 NEXUS · Сервис удалённого браузера</span>
+      <span>Данные сессии уничтожаются при завершении · карта не требуется</span>
+    </div>
+  </div>
+</footer>
+</div>
+
+<!-- ================= МОДАЛКА ДАННЫХ ================= -->
+<div class="nx-modal" id="nx-data-modal" role="dialog" aria-modal="true" aria-labelledby="nx-data-title">
+  <div class="nx-modal-sc" data-close></div>
+  <div class="nx-modal-pn">
+    <div class="nx-modal-h">
+      <h3 id="nx-data-title">Какие данные обрабатывает NEXUS</h3>
+      <button class="nx-x" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <p class="nx-modal-sub">Полный перечень, цели и сроки. Юридический текст — в политике конфиденциальности.</p>
+
+    <h4>При входе через Google или GitHub</h4>
+    <ul>
+      <li>Имя профиля</li>
+      <li>Адрес электронной почты</li>
+      <li>Ссылка на аватар</li>
+      <li>Технический идентификатор аккаунта у провайдера</li>
+    </ul>
+    <div class="nx-note b">Пароли мы не получаем и не храним — их проверяет сам Google или GitHub. Отозвать доступ можно в настройках подключённых приложений провайдера.</div>
+
+    <h4>Без входа</h4>
+    <ul><li>Случайный технический идентификатор в cookie — нужен только чтобы ограничить число одновременных сессий</li></ul>
+
+    <h4>Технические данные</h4>
+    <ul>
+      <li>IP-адрес — хранится только необратимый хеш SHA-256, до одного часа, для защиты от перегрузки</li>
+      <li>Время запроса, код ответа и идентификатор сессии — служебные журналы для поиска сбоев</li>
+    </ul>
+
+    <h4>Внутри браузерной сессии</h4>
+    <ul>
+      <li>Адреса открываемых страниц и кадры изображения — передаются вам в реальном времени</li>
+      <li>Клики, скролл и нажатия клавиш — передаются в удалённый браузер</li>
+      <li>Сессия выполняется на сервере; кадры идут в оперативную память и на диск не пишутся</li>
+    </ul>
+    <div class="nx-note"><b>После завершения сессии всё уничтожается.</b> Закрывается изолированный контекст браузера вместе с его cookie, кешем, историей и формами. Запись о сессии и её токен удаляются на сервере, ссылка перестаёт работать навсегда. Восстановить содержимое завершённой сессии нельзя — оно нигде не сохраняется.</div>
+
+    <h4>Файлы cookie</h4>
+    <ul>
+      <li><b>nexus_auth</b> — сохраняет вход, 30 дней</li>
+      <li><b>nexus_guest</b> — технический идентификатор гостя, 1 год</li>
+      <li><b>nexus_st_*</b> — доступ к вашей сессии, до 30 дней</li>
+      <li><b>nexus_oauth_*</b> — защита процедуры входа, 10 минут</li>
+    </ul>
+    <div class="nx-note b">Все они помечены HttpOnly и Secure: скрипты страницы не могут их прочитать, передача только по HTTPS. Рекламных и аналитических cookie нет.</div>
+
+    <h4>Чего мы не делаем</h4>
+    <ul>
+      <li>Не храним пароли и данные карт — платёжная система не подключена, деньги не списываются</li>
+      <li>Не подключаем рекламные трекеры и стороннюю аналитику</li>
+      <li>Не запрашиваем геолокацию, камеру и микрофон — доступ запрещён политикой браузера</li>
+      <li>Не продаём и не передаём данные рекламным сетям</li>
+      <li>Не обещаем скрыть вас от посещаемых сайтов — сервис для этого не предназначен</li>
+    </ul>
+
+    <h4>Как удалить данные</h4>
+    <ul>
+      <li>Кнопка «Выйти» удаляет cookie входа</li>
+      <li>Завершение сессии уничтожает её содержимое и токен</li>
+      <li>Запрос на удаление аккаунта — через страницу контактов, обычно в течение 30 дней</li>
+    </ul>
+
+    <div class="nx-modal-links">
+      <a href="/privacy.html">Политика конфиденциальности</a>
+      <a href="/terms.html">Условия использования</a>
+      <a href="/contact.html">Контакты</a>
+    </div>
+  </div>
+</div>
+
+<div id="nx-toast" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="nx-toast-t"></span></div>
+
+<script src="/js/app.js"></script>
 <script>
 (function () {
-    "use strict";
-    var d = document, root = d.documentElement, $ = function (i) { return d.getElementById(i); };
-    var reduce = root.classList.contains('reduce');
-    var touch = root.classList.contains('touch');
-    var hasIO = 'IntersectionObserver' in window;
-    function isLite() { return root.classList.contains('lite'); }
+  'use strict';
+  var D = document, W = window;
+  var reduce = !!(W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var $ = function (id) { return D.getElementById(id); };
 
-    var devTick = null;
-    function device() {
-        var w = innerWidth;
-        root.classList.remove('dev-phone', 'dev-tablet', 'dev-desktop');
-        root.classList.add(w <= 640 ? 'dev-phone' : (w <= 1024 ? 'dev-tablet' : 'dev-desktop'));
-        root.classList.toggle('landscape-short', innerHeight <= 520 && innerWidth > innerHeight);
-        measure();
-        if (!pxAllowed()) resetPx();
-    }
-    addEventListener('resize', function () { clearTimeout(devTick); devTick = setTimeout(device, 140); }, { passive: true });
-    addEventListener('orientationchange', function () { setTimeout(device, 240); }, { passive: true });
+  /* ---------- тост ---------- */
+  var toastT = 0;
+  function toast(msg) {
+    var box = $('nx-toast'), t = $('nx-toast-t');
+    if (!box || !t) return;
+    t.textContent = msg;
+    box.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { box.classList.remove('on'); }, 2600);
+  }
 
-    [].slice.call(d.querySelectorAll('.shine')).forEach(function (s) {
-        s.addEventListener('animationend', function () { if (s.parentNode) s.parentNode.removeChild(s); });
+  /* ---------- навигация ---------- */
+  var nav = $('nx-nav'), burger = $('nx-burger'), drawer = $('nx-drawer');
+  function onScroll() { if (nav) nav.classList.toggle('stuck', W.pageYOffset > 12); }
+  W.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  if (burger && drawer) {
+    burger.addEventListener('click', function () {
+      var open = drawer.classList.toggle('open');
+      burger.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
-
-    var chainNodes = [].slice.call(d.querySelectorAll('.hero-content [data-chain]'))
-        .sort(function (a, b) { return (+a.dataset.chain) - (+b.dataset.chain); });
-    var mockNodes = [].slice.call(d.querySelectorAll('.mockup-wrap [data-anim]'));
-    var revealNodes = [].slice.call(d.querySelectorAll('[data-anim^="reveal"]'));
-    var CHAIN_DUR = [620, 980, 620, 620];
-    var warmIO = null, playIO = null, mockIO = null, released = false, mockAwake = false;
-
-    function settle(el) {
-        if (!el) return;
-        el.classList.remove('primed');
-        el.classList.add('settled');
-        if (el._animDone) { el.removeEventListener('animationend', el._animDone); el._animDone = null; }
-    }
-    function play(el) {
-        if (!el || el.classList.contains('play')) return;
-        el.classList.remove('settled');
-        el.classList.add('primed', 'play');
-        el.querySelectorAll('[data-count]').forEach(countUp);
-        if (el._animDone) el.removeEventListener('animationend', el._animDone);
-        el._animDone = function (e) { if (e.target === el) settle(el); };
-        el.addEventListener('animationend', el._animDone);
-        setTimeout(function () { settle(el); }, 2600);
-    }
-    function replay(el) {
-        if (!el) return;
-        settle(el);
-        el.classList.remove('play');
-        void el.offsetWidth;
-        play(el);
-    }
-    function playList(list) { list.forEach(play); }
-
-    function playChain() {
-        var i = 0;
-        (function next() {
-            if (i >= chainNodes.length) {
-                setTimeout(function () {
-                    playList(mockNodes);
-                    runLoad(1100);
-                    setTimeout(function () { typeUrl(currentUrl()); }, 380);
-                }, 120);
-                return;
-            }
-            var el = chainNodes[i];
-            var dur = CHAIN_DUR[i] || 600;
-            play(el);
-            i++;
-            setTimeout(next, Math.max(120, dur - 90));
-        })();
-    }
-
-    function countUp(el) {
-        if (el.dataset.done) return;
-        var target = parseInt(el.dataset.count, 10);
-        if (isNaN(target)) return;
-        el.dataset.done = '1';
-        if (reduce || isLite()) { el.textContent = target; return; }
-        var t0 = 0;
-        function step(t) {
-            if (!t0) t0 = t;
-            var p = Math.min((t - t0) / 900, 1);
-            el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
-            if (p < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-    }
-
-    function armScroll() {
-        if (!hasIO || reduce) { playList(revealNodes); return; }
-        warmIO = new IntersectionObserver(function (es) {
-            es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('primed'); warmIO.unobserve(e.target); } });
-        }, { rootMargin: '320px 0px 320px 0px' });
-        playIO = new IntersectionObserver(function (es) {
-            es.forEach(function (e) { if (e.isIntersecting) { play(e.target); playIO.unobserve(e.target); } });
-        }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
-        revealNodes.forEach(function (n) { warmIO.observe(n); playIO.observe(n); });
-    }
-
-    var mockLoad = $('mock-load'), urlEl = $('url-type'), tilesBox = $('mock-tiles'), mbEl = $('tick-mb');
-    var loadEnd = null, busyT = null, mbIv = null, typeTimer = null, spinTimer = null, tickTimer = null;
-
-    function runLoad(ms) {
-        ms = ms || 900;
-        clearTimeout(loadEnd); clearTimeout(busyT); clearInterval(mbIv);
-        if (mockLoad) {
-            mockLoad.classList.remove('done', 'run');
-            mockLoad.style.setProperty('--dur', ms + 'ms');
-            void mockLoad.offsetWidth;
-            mockLoad.classList.add('run');
-            loadEnd = setTimeout(function () { mockLoad.classList.add('done'); }, ms + 140);
-        }
-        if (tilesBox && !reduce && !isLite()) {
-            tilesBox.classList.add('busy');
-            busyT = setTimeout(function () { tilesBox.classList.remove('busy'); }, ms);
-        }
-        if (mbEl && !reduce) {
-            var v = parseFloat(mbEl.textContent) || 0;
-            mbIv = setInterval(function () { v += Math.random() * 0.22; mbEl.textContent = v.toFixed(1); }, 130);
-            setTimeout(function () { clearInterval(mbIv); }, ms);
-        }
-    }
-    function typeUrl(text) {
-        if (!urlEl) return;
-        clearTimeout(typeTimer);
-        if (reduce || isLite()) { urlEl.textContent = text; return; }
-        var i = 0; urlEl.textContent = '';
-        (function step() { urlEl.textContent = text.slice(0, ++i); if (i < text.length) typeTimer = setTimeout(step, 34); })();
-    }
-    function refreshStats() {
-        var p = $('tick-ping'), f = $('tick-fps');
-        if (p) p.textContent = 18 + Math.floor(Math.random() * 14);
-        if (f) f.textContent = 57 + Math.floor(Math.random() * 4);
-    }
-    function restaggerTiles() {
-        if (!tilesBox) return;
-        [].slice.call(tilesBox.children).forEach(function (t, i) { t.style.setProperty('--ad', (i * 55) + 'ms'); replay(t); });
-    }
-    function reloadPreview() {
-        var btn = $('mock-reload');
-        if (btn) {
-            clearTimeout(spinTimer);
-            btn.classList.remove('spinning'); void btn.offsetWidth; btn.classList.add('spinning');
-            spinTimer = setTimeout(function () { btn.classList.remove('spinning'); }, 700);
-        }
-        runLoad(950); refreshStats(); restaggerTiles(); typeUrl(currentUrl());
-    }
-    function startTicks() {
-        if (tickTimer || reduce) return;
-        tickTimer = setInterval(function () { if (!mockAwake || d.hidden || isLite()) return; refreshStats(); }, 2600);
-    }
-    function stopTicks() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
-
-    function armMockup() {
-        var wrap = d.querySelector('.mockup-wrap');
-        if (!wrap) return;
-        if (!hasIO) { wrap.classList.add('awake'); mockAwake = true; startTicks(); return; }
-        mockIO = new IntersectionObserver(function (es) {
-            es.forEach(function (e) {
-                mockAwake = e.isIntersecting;
-                e.target.classList.toggle('awake', mockAwake);
-                if (mockAwake) startTicks(); else stopTicks();
-            });
-        }, { threshold: 0.03 });
-        mockIO.observe(wrap);
-    }
-
-    var TAB_KINDS = [
-        { key: 'newtab', title: 'Новая вкладка', url: 'nexus://newtab', c: '52,211,153', plain: true },
-        { key: 'youtube', title: 'YouTube', url: 'youtube.com', c: '255,59,48', svg: '<rect x="1" y="4.5" width="22" height="15" rx="4.6" fill="currentColor"/><path d="M10 8.5 16.4 12 10 15.5z" fill="#fff"/>' },
-        { key: 'github', title: 'GitHub', url: 'github.com', c: '201,209,217', svg: '<path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.2.66.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>' },
-        { key: 'habr', title: 'Habr', url: 'habr.com', c: '98,168,201', svg: '<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 4.5v15M18 4.5v15M6 12h12"/>' }
-    ];
-    function tabs() { return [].slice.call(d.querySelectorAll('.mockup-tab')); }
-    function activeTab() { return d.querySelector('.mockup-tab.active'); }
-    function currentUrl() {
-        var t = activeTab();
-        if (!t) return 'nexus://newtab';
-        var k = TAB_KINDS.find(function (x) { return x.key === t.dataset.tab; });
-        return k ? k.url : 'nexus://newtab';
-    }
-    function activate(tab) {
-        if (!tab || tab.classList.contains('active')) return;
-        tabs().forEach(function (t) {
-            var on = t === tab;
-            t.classList.toggle('active', on); t.classList.toggle('inactive', !on);
-            t.setAttribute('aria-pressed', String(on));
-        });
-        runLoad(640); typeUrl(currentUrl()); refreshStats();
-    }
-    function closeTab(tab) {
-        var list = tabs();
-        if (list.length <= 1) { activate(list[0]); return; }
-        var wasActive = tab.classList.contains('active');
-        var next = tab.nextElementSibling && tab.nextElementSibling.classList.contains('mockup-tab') ? tab.nextElementSibling : tab.previousElementSibling;
-        tab.classList.add('closing');
-        setTimeout(function () {
-            tab.remove();
-            if (wasActive && next && next.isConnected) activate(next);
-            else if (!activeTab()) activate(tabs()[0]);
-        }, reduce || isLite() ? 0 : 190);
-    }
-    function addTab() {
-        var list = tabs();
-        if (list.length >= 4) { runLoad(420); return; }
-        var used = list.map(function (t) { return t.dataset.tab; });
-        var kind = TAB_KINDS.find(function (k) { return used.indexOf(k.key) === -1; }) || TAB_KINDS[0];
-        var el = d.createElement('div');
-        el.className = 'mockup-tab inactive opening';
-        el.dataset.tab = kind.key;
-        el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-pressed', 'false');
-        el.innerHTML = (kind.plain ? '<i class="tab-fav"></i>'
-            : '<span class="tab-fav img" style="--c:' + kind.c + '"><svg class="bico" viewBox="0 0 24 24" aria-hidden="true">' + kind.svg + '</svg></span>')
-            + '<span class="tab-title">' + kind.title + '</span>'
-            + '<span class="tab-x" role="button" tabindex="-1" aria-label="Закрыть вкладку">×</span>';
-        var plus = $('mock-newtab');
-        plus.parentNode.insertBefore(el, plus);
-        setTimeout(function () { el.classList.remove('opening'); activate(el); }, reduce || isLite() ? 0 : 30);
-    }
-
-    var tabsBox = d.querySelector('.mockup-tabs');
-    if (tabsBox) {
-        tabsBox.addEventListener('click', function (e) {
-            var x = e.target.closest('.tab-x');
-            if (x) { e.stopPropagation(); closeTab(x.closest('.mockup-tab')); return; }
-            if (e.target.closest('#mock-newtab')) { addTab(); return; }
-            var t = e.target.closest('.mockup-tab');
-            if (t) activate(t);
-        });
-        tabsBox.addEventListener('keydown', function (e) {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            var t = e.target.closest('.mockup-tab');
-            if (t) { e.preventDefault(); activate(t); }
-        });
-    }
-    var reloadBtn = $('mock-reload');
-    if (reloadBtn) reloadBtn.addEventListener('click', reloadPreview);
-    if (tilesBox) {
-        tilesBox.addEventListener('click', function (e) {
-            var tile = e.target.closest('.mockup-tile');
-            if (!tile) return;
-            var ic = tile.querySelector('.tile-ic');
-            if (ic && !reduce && !isLite()) {
-                ic.classList.remove('tap'); void ic.offsetWidth; ic.classList.add('tap');
-                setTimeout(function () { ic.classList.remove('tap'); }, 470);
-            }
-            runLoad(700); refreshStats();
-        });
-        tilesBox.addEventListener('keydown', function (e) {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            var tile = e.target.closest('.mockup-tile');
-            if (tile) { e.preventDefault(); tile.click(); }
-        });
-    }
-
-    function ambient() { root.classList.toggle('ambient', !reduce && !d.hidden); }
-    function progress(v) { var l = $('boot-line'); if (l) l.style.setProperty('--p', v); }
-
-    function release() {
-        if (released) return;
-        released = true;
-        progress(1);
-        setTimeout(function () { var l = $('boot-line'); if (l) l.classList.add('done'); }, 240);
-        root.classList.add('anim-ready');
-        chainNodes.forEach(function (n) { n.classList.add('primed'); });
-        mockNodes.forEach(function (n) { n.classList.add('primed'); });
-        requestAnimationFrame(function () {
-            ambient(); measure();
-            if (reduce) {
-                playList(chainNodes); playList(mockNodes); playList(revealNodes);
-                if (urlEl) urlEl.textContent = currentUrl();
-            } else { setTimeout(playChain, 40); }
-            armScroll(); armMockup(); watchdog();
-        });
-    }
-
-    d.addEventListener('visibilitychange', function () { ambient(); if (d.hidden) stopTicks(); else if (mockAwake) startTicks(); });
-    progress(0.35);
-    requestAnimationFrame(function () { requestAnimationFrame(release); });
-
-    function watchdog() {
-        if (reduce || isLite()) return;
-        var samples = [], last = performance.now(), n = 0;
-        function tick(t) {
-            var dt = t - last; last = t;
-            if (dt > 0 && dt < 200) samples.push(dt);
-            if (++n < 110) { requestAnimationFrame(tick); return; }
-            if (!samples.length) return;
-            samples.sort(function (a, b) { return a - b; });
-            if (samples[Math.floor(samples.length / 2)] > 24) {
-                root.classList.add('lite'); resetPx(); stopTicks();
-                d.querySelectorAll('.primed').forEach(function (el) { el.classList.remove('primed'); });
-            }
-        }
-        setTimeout(function () { requestAnimationFrame(tick); }, 700);
-    }
-
-    var nav = $('nav'), navBar = $('nav-progress'), bgDepth = $('bg-depth');
-    var pxEls = [].slice.call(d.querySelectorAll('[data-parallax]'));
-    var docH = 1, ticking = false;
-    function measure() { docH = Math.max(1, d.documentElement.scrollHeight - innerHeight); }
-    function pxAllowed() { return !touch && !isLite() && !reduce && innerWidth > 1024; }
-    function resetPx() {
-        pxEls.forEach(function (el) { el.style.transform = ''; });
-        if (bgDepth) bgDepth.style.transform = '';
-    }
-    function frame() {
-        ticking = false;
-        var y = scrollY;
-        var p = Math.min(1, Math.max(0, y / docH));
-        if (nav) nav.classList.toggle('scrolled', y > 10);
-        if (navBar) navBar.style.transform = 'scaleX(' + p.toFixed(4) + ')';
-        if (pxAllowed()) {
-            for (var i = 0; i < pxEls.length; i++) {
-                var f = parseFloat(pxEls[i].dataset.parallax) || 0;
-                pxEls[i].style.transform = 'translate3d(0,' + (y * -f).toFixed(1) + 'px,0)';
-            }
-            if (bgDepth) bgDepth.style.transform = 'translate3d(0,' + (y * 0.045).toFixed(1) + 'px,0)';
-        }
-    }
-    addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }, { passive: true });
-    if ('ResizeObserver' in window) new ResizeObserver(measure).observe(d.body);
-    measure(); frame();
-
-    var HUES = { top: '79,124,255', features: '79,124,255', plans: '139,92,246', launch: '56,189,248' };
-    var links = [].slice.call(d.querySelectorAll('#nav-links a[data-section]'));
-    if (hasIO) {
-        var secIO = new IntersectionObserver(function (es) {
-            es.forEach(function (e) {
-                if (!e.isIntersecting) return;
-                var id = e.target.id;
-                root.style.setProperty('--live', HUES[id] || '79,124,255');
-                links.forEach(function (a) { a.classList.toggle('active', a.dataset.section === id); });
-            });
-        }, { rootMargin: '-42% 0px -52% 0px' });
-        ['top', 'features', 'plans', 'launch'].forEach(function (id) { var s = $(id); if (s) secIO.observe(s); });
-    }
-
-    if (!touch && !reduce) {
-        d.querySelectorAll('[data-tilt]').forEach(function (el) {
-            var queued = false, px = 0, py = 0;
-            function write() {
-                queued = false;
-                if (isLite()) { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); el.style.setProperty('--mx', '50%'); el.style.setProperty('--my', '50%'); return; }
-                el.style.setProperty('--ry', ((px - .5) * 6).toFixed(2) + 'deg');
-                el.style.setProperty('--rx', ((.5 - py) * 6).toFixed(2) + 'deg');
-                el.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
-                el.style.setProperty('--my', (py * 100).toFixed(1) + '%');
-            }
-            el.addEventListener('pointermove', function (ev) {
-                var r = el.getBoundingClientRect();
-                px = (ev.clientX - r.left) / r.width; py = (ev.clientY - r.top) / r.height;
-                if (!queued) { queued = true; requestAnimationFrame(write); }
-            }, { passive: true });
-            el.addEventListener('pointerleave', function () { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); });
-        });
-    }
-
-    if (!touch && !reduce) {
-        d.querySelectorAll('.btn-primary .btn-in').forEach(function (inner) {
-            var btn = inner.parentNode, q = false, mx = 0, my = 0;
-            function w() {
-                q = false;
-                if (isLite() || btn.classList.contains('pressed')) { inner.style.setProperty('--mag-x', '0px'); inner.style.setProperty('--mag-y', '0px'); return; }
-                inner.style.setProperty('--mag-x', mx.toFixed(1) + 'px');
-                inner.style.setProperty('--mag-y', my.toFixed(1) + 'px');
-            }
-            btn.addEventListener('pointermove', function (e) {
-                var r = btn.getBoundingClientRect();
-                mx = ((e.clientX - r.left) / r.width - .5) * 11; my = ((e.clientY - r.top) / r.height - .5) * 7;
-                if (!q) { q = true; requestAnimationFrame(w); }
-            }, { passive: true });
-            btn.addEventListener('pointerleave', function () { mx = 0; my = 0; if (!q) { q = true; requestAnimationFrame(w); } });
-        });
-    }
-
-    var PRESS = '.btn, .tb-btn, .search-go, .tab-new, .avatar';
-    function addGlint(el, clientX, clientY, size) {
-        if (reduce || isLite()) return;
-        var r = el.getBoundingClientRect();
-        var g = d.createElement('span');
-        g.className = 'glint';
-        g.style.setProperty('--gs', (size || 150) + 'px');
-        g.style.left = (clientX - r.left) + 'px';
-        g.style.top = (clientY - r.top) + 'px';
-        el.appendChild(g);
-        g.addEventListener('animationend', function () { if (g.parentNode) g.parentNode.removeChild(g); });
-    }
-    function addSweep(el) {
-        if (reduce || isLite()) return;
-        var s = d.createElement('span');
-        s.className = 'sweep';
-        el.appendChild(s);
-        s.addEventListener('animationend', function () { if (s.parentNode) s.parentNode.removeChild(s); });
-    }
-    function pressAt(el, x, y) {
-        if (!el || el.disabled || el.classList.contains('disabled')) return;
-        var r = el.getBoundingClientRect();
-        if (!r.width) return;
-        el.style.transformOrigin = (((x - r.left) / r.width) * 100).toFixed(1) + '% ' + (((y - r.top) / r.height) * 100).toFixed(1) + '%';
-        el.classList.remove('bloom');
-        el.classList.add('pressed');
-        addGlint(el, x, y, el.classList.contains('btn') ? 160 : 78);
-        if (el.classList.contains('btn')) addSweep(el);
-    }
-    function releasePress() {
-        d.querySelectorAll('.pressed').forEach(function (el) {
-            el.classList.remove('pressed');
-            if (reduce || isLite()) { el.style.transformOrigin = ''; return; }
-            el.classList.add('bloom');
-            setTimeout(function () { el.classList.remove('bloom'); el.style.transformOrigin = ''; }, 520);
-        });
-    }
-    d.addEventListener('pointerdown', function (e) {
-        var el = e.target.closest && e.target.closest(PRESS);
-        if (el) pressAt(el, e.clientX, e.clientY);
-    }, { passive: true });
-    d.addEventListener('pointerup', releasePress, { passive: true });
-    d.addEventListener('pointercancel', releasePress, { passive: true });
-    addEventListener('blur', releasePress);
-    d.addEventListener('keydown', function (e) {
-        if (e.key !== ' ' && e.key !== 'Enter') return;
-        var el = d.activeElement && d.activeElement.closest && d.activeElement.closest(PRESS);
-        if (!el || el.classList.contains('pressed')) return;
-        var r = el.getBoundingClientRect();
-        pressAt(el, r.left + r.width / 2, r.top + r.height / 2);
+    drawer.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') {
+        drawer.classList.remove('open');
+        burger.setAttribute('aria-expanded', 'false');
+      }
     });
-    d.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') releasePress(); });
+    D.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && drawer.classList.contains('open')) {
+        drawer.classList.remove('open');
+        burger.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
 
-    device();
+  /* ---------- раскрытие секций ---------- */
+  var revealables = [].slice.call(D.querySelectorAll('[data-reveal]'));
+  if ('IntersectionObserver' in W && !reduce) {
+    var ro = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) {
+          var el = en.target;
+          var sibs = [].slice.call(el.parentNode.children).filter(function (n) { return n.hasAttribute && n.hasAttribute('data-reveal'); });
+          var i = sibs.indexOf(el);
+          el.style.transitionDelay = Math.min(i, 6) * 70 + 'ms';
+          el.classList.add('in');
+          ro.unobserve(el);
+        }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    revealables.forEach(function (el) { ro.observe(el); });
+  } else {
+    revealables.forEach(function (el) { el.classList.add('in'); });
+  }
+
+  /* ---------- активный пункт меню ---------- */
+  var navLinks = [].slice.call(D.querySelectorAll('.nx-links a[data-nav]'));
+  var sections = navLinks.map(function (a) { return $(a.getAttribute('data-nav')); }).filter(Boolean);
+  if ('IntersectionObserver' in W && sections.length) {
+    var so = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        navLinks.forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-nav') === en.target.id); });
+      });
+    }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+    sections.forEach(function (s) { so.observe(s); });
+  }
+
+  /* ---------- FAQ ---------- */
+  [].slice.call(D.querySelectorAll('#nx-faq .nx-q')).forEach(function (q) {
+    var btn = q.querySelector('button'), pan = q.querySelector('.nx-a');
+    if (!btn || !pan) return;
+    btn.addEventListener('click', function () {
+      var open = q.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      pan.style.maxHeight = open ? (pan.scrollHeight + 40) + 'px' : '0px';
+    });
+  });
+  W.addEventListener('resize', function () {
+    [].slice.call(D.querySelectorAll('#nx-faq .nx-q.open .nx-a')).forEach(function (p) {
+      p.style.maxHeight = (p.scrollHeight + 40) + 'px';
+    });
+  });
+
+  /* ---------- модалка данных ---------- */
+  var modal = $('nx-data-modal'), lastFocus = null;
+  function openModal() {
+    if (!modal) return;
+    lastFocus = D.activeElement;
+    modal.classList.add('open');
+    D.body.style.overflow = 'hidden';
+    var x = modal.querySelector('.nx-x');
+    if (x) x.focus();
+  }
+  function closeModal() {
+    if (!modal || !modal.classList.contains('open')) return;
+    modal.classList.remove('open');
+    D.body.style.overflow = '';
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  var openBtn = $('nx-data-open');
+  if (openBtn) openBtn.addEventListener('click', openModal);
+  if (modal) {
+    modal.addEventListener('click', function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute('data-close')) closeModal();
+    });
+    D.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Tab' && modal.classList.contains('open')) {
+        var f = [].slice.call(modal.querySelectorAll('button,a[href]'));
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && D.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && D.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+  }
+
+  /* ---------- СТУДИЯ: палитры идентичны сессии ---------- */
+  var THEMES = {
+    midnight: { bg: '#070b11', sf: '#0e1621', ln: '#1e2b3a', tx: '#e4edf7', dm: '#8fa0b3', ac: '#4f7cff', ac2: '#a855f7' },
+    aurora:   { bg: '#04100f', sf: '#0a1c1b', ln: '#17322f', tx: '#dff5ef', dm: '#84a8a1', ac: '#2ee6a8', ac2: '#22d3ee' },
+    ember:    { bg: '#120806', sf: '#1d100c', ln: '#3a201a', tx: '#fbe9e2', dm: '#b39287', ac: '#ff6b35', ac2: '#ffb020' },
+    slate:    { bg: '#101216', sf: '#181b21', ln: '#2a2f38', tx: '#eceef2', dm: '#9aa2ae', ac: '#7aa2f7', ac2: '#c084fc' },
+    contrast: { bg: '#000000', sf: '#0b0b0b', ln: '#3a3a3a', tx: '#ffffff', dm: '#c8c8c8', ac: '#ffd400', ac2: '#00e5ff' }
+  };
+  var DEF = { theme: 'midnight', accent: '', radius: 14, density: 100, quality: 60, fps: 1.6, fit: 'contain', glow: 60, grid: true, width: 1280, height: 800, motion: 100 };
+  var prefs = (function () {
+    var o = {}, k;
+    for (k in DEF) o[k] = DEF[k];
+    try {
+      var s = JSON.parse(localStorage.getItem('nx_ui_prefs') || '{}');
+      for (k in DEF) if (s[k] !== undefined && s[k] !== null) o[k] = s[k];
+    } catch (e) {}
+    if (!THEMES[o.theme]) o.theme = 'midnight';
+    o.radius = clamp(+o.radius || 0, 0, 28);
+    o.density = clamp(+o.density || 100, 80, 130);
+    o.quality = clamp(+o.quality || 60, 30, 90);
+    o.fps = clamp(+o.fps || 1.6, 0.4, 4);
+    o.glow = clamp(+o.glow || 0, 0, 120);
+    o.motion = clamp(+o.motion || 100, 0, 200);
+    o.grid = !!o.grid;
+    if (o.fit !== 'cover') o.fit = 'contain';
+    if ([1280, 1600, 1920].indexOf(+o.width) < 0) { o.width = 1280; o.height = 800; }
+    if (+o.width === 1600) o.height = 900;
+    if (+o.width === 1920) o.height = 1080;
+    return o;
+  })();
+  function clamp(v, a, b) { v = +v; if (isNaN(v)) v = a; return Math.max(a, Math.min(b, v)); }
+  function savePrefs() { try { localStorage.setItem('nx_ui_prefs', JSON.stringify(prefs)); } catch (e) {} }
+
+  var stage = $('nx-stage'), pv = $('nx-pv'), pvBody = $('nx-pv-body'), pvScan = $('nx-pv-scan'), pvNoise = $('nx-pv-noise');
+
+  function applyStudio() {
+    if (!stage || !pv) return;
+    var t = THEMES[prefs.theme] || THEMES.midnight;
+    var ac = prefs.accent || t.ac;
+    var st = stage.style;
+    st.setProperty('--st-bg', t.bg);
+    st.setProperty('--st-sf', t.sf);
+    st.setProperty('--st-ln', t.ln);
+    st.setProperty('--st-tx', t.tx);
+    st.setProperty('--st-dm', t.dm);
+    st.setProperty('--st-ac', ac);
+    st.setProperty('--st-ac2', t.ac2);
+    st.setProperty('--st-ac-a', hexA(ac, 0.34));
+    st.setProperty('--st-r', prefs.radius + 'px');
+    st.setProperty('--st-d', (prefs.density / 100).toFixed(2));
+    st.setProperty('--st-glow', prefs.glow + 'px');
+    var q = (90 - prefs.quality) / 60;
+    st.setProperty('--st-noise', (q * 0.42).toFixed(3));
+    var speed = (prefs.motion / 100) * (prefs.fps / 1.6);
+    st.setProperty('--st-dur', speed <= 0.02 ? '0s' : (3.4 / speed).toFixed(2) + 's');
+    if (pvScan) pvScan.style.display = (reduce || prefs.motion === 0) ? 'none' : 'block';
+    stage.classList.toggle('grid', !!prefs.grid);
+    if (pvBody) {
+      var ratio = (prefs.width / prefs.height);
+      if (W.CSS && CSS.supports && CSS.supports('aspect-ratio', '16/10')) {
+        pvBody.style.aspectRatio = String(ratio);
+        pvBody.style.paddingTop = '';
+        pvBody.style.height = '';
+      } else {
+        pvBody.style.height = '0';
+        pvBody.style.paddingTop = (100 / ratio).toFixed(3) + '%';
+      }
+      pvBody.style.filter = q > 0.02 ? 'blur(' + (q * 0.55).toFixed(2) + 'px)' : 'none';
+    }
+    var fitEl = pv.querySelector('.nx-pv-in');
+    if (fitEl) fitEl.style.justifyContent = prefs.fit === 'cover' ? 'space-between' : 'center';
+    setText('nx-pv-res', prefs.width + '×' + prefs.height);
+    setText('nx-pv-q', 'q' + prefs.quality);
+    setText('nx-pv-fps', (+prefs.fps).toFixed(1) + ' fps');
+    setText('nx-fps-live', (+prefs.fps).toFixed(1));
+    setText('o-radius', prefs.radius + 'px');
+    setText('o-density', prefs.density + '%');
+    setText('o-glow', String(prefs.glow));
+    setText('o-quality', String(prefs.quality));
+    setText('o-fps', (+prefs.fps).toFixed(1) + ' fps');
+    setText('o-motion', prefs.motion + '%');
+    D.documentElement.style.setProperty('--ac', ac);
+  }
+  function setText(id, v) { var e = $(id); if (e) e.textContent = v; }
+  function hexA(hex, a) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-f]{6}$/i.test(h)) return 'rgba(79,124,255,' + a + ')';
+    var n = parseInt(h, 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function syncControls() {
+    var t = THEMES[prefs.theme] || THEMES.midnight;
+    setVal('c-theme', prefs.theme);
+    setVal('c-accent', prefs.accent || t.ac);
+    setVal('c-radius', prefs.radius);
+    setVal('c-density', prefs.density);
+    setVal('c-glow', prefs.glow);
+    setVal('c-quality', prefs.quality);
+    setVal('c-fps', prefs.fps);
+    setVal('c-fit', prefs.fit);
+    setVal('c-res', prefs.width + 'x' + prefs.height);
+    setVal('c-motion', prefs.motion);
+    var g = $('c-grid');
+    if (g) g.setAttribute('aria-checked', prefs.grid ? 'true' : 'false');
+  }
+  function setVal(id, v) { var e = $(id); if (e) e.value = String(v); }
+  function bind(id, ev, fn) { var e = $(id); if (e) e.addEventListener(ev, fn); }
+
+  bind('c-theme', 'change', function (e) { prefs.theme = e.target.value; prefs.accent = ''; savePrefs(); applyStudio(); syncControls(); });
+  bind('c-accent', 'input', function (e) { prefs.accent = e.target.value; savePrefs(); applyStudio(); });
+  bind('c-radius', 'input', function (e) { prefs.radius = clamp(e.target.value, 0, 28); savePrefs(); applyStudio(); });
+  bind('c-density', 'input', function (e) { prefs.density = clamp(e.target.value, 80, 130); savePrefs(); applyStudio(); });
+  bind('c-glow', 'input', function (e) { prefs.glow = clamp(e.target.value, 0, 120); savePrefs(); applyStudio(); });
+  bind('c-quality', 'input', function (e) { prefs.quality = clamp(e.target.value, 30, 90); savePrefs(); applyStudio(); });
+  bind('c-fps', 'input', function (e) { prefs.fps = clamp(e.target.value, 0.4, 4); savePrefs(); applyStudio(); });
+  bind('c-fit', 'change', function (e) { prefs.fit = e.target.value === 'cover' ? 'cover' : 'contain'; savePrefs(); applyStudio(); });
+  bind('c-motion', 'input', function (e) { prefs.motion = clamp(e.target.value, 0, 200); savePrefs(); applyStudio(); });
+  bind('c-res', 'change', function (e) {
+    var wh = String(e.target.value).split('x');
+    prefs.width = clamp(wh[0], 1280, 1920);
+    prefs.height = clamp(wh[1], 800, 1080);
+    savePrefs(); applyStudio();
+  });
+  bind('c-grid', 'click', function () {
+    prefs.grid = !prefs.grid; savePrefs(); applyStudio(); syncControls();
+  });
+  bind('c-reset', 'click', function () {
+    for (var k in DEF) prefs[k] = DEF[k];
+    savePrefs(); applyStudio(); syncControls(); toast('Настройки сброшены');
+  });
+  bind('c-random', 'click', function () {
+    var keys = Object.keys(THEMES);
+    prefs.theme = keys[Math.floor(Math.random() * keys.length)];
+    prefs.accent = '#' + ('000000' + Math.floor(Math.random() * 0xffffff).toString(16)).slice(-6);
+    prefs.radius = Math.floor(Math.random() * 29);
+    prefs.density = 80 + Math.floor(Math.random() * 11) * 5;
+    prefs.glow = Math.floor(Math.random() * 25) * 5;
+    prefs.quality = 30 + Math.floor(Math.random() * 13) * 5;
+    prefs.fps = +(0.6 + Math.random() * 3).toFixed(1);
+    prefs.grid = Math.random() > 0.4;
+    prefs.motion = 40 + Math.floor(Math.random() * 17) * 10;
+    savePrefs(); applyStudio(); syncControls(); toast('Случайное оформление применено');
+  });
+  bind('c-export', 'click', function () {
+    try {
+      var data = { service: 'NEXUS', kind: 'window-config', savedAt: new Date().toISOString(), settings: prefs };
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = D.createElement('a');
+      a.href = url; a.download = 'nexus-window-config.json';
+      D.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+      toast('Конфигурация сохранена в файл');
+    } catch (e) { toast('Браузер не дал сохранить файл'); }
+  });
+
+  syncControls();
+  applyStudio();
+
+  /* ---------- запуск сессии ---------- */
+  var starting = false;
+  function currentSettings() {
+    return { width: prefs.width, height: prefs.height, quality: prefs.quality };
+  }
+  function startSession(btn) {
+    if (starting) return;
+    starting = true;
+    var label = btn ? (btn.querySelector('.btn-in') || btn) : null;
+    var old = label ? label.textContent : '';
+    if (btn) { btn.classList.add('loading'); btn.disabled = true; }
+    if (label) label.textContent = 'Создаю сессию…';
+    toast('Ищу свободный узел…');
+
+    fetch('/api/session', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'content-type': 'application/json', 'x-nexus-origin': location.origin },
+      body: JSON.stringify({ settings: currentSettings() })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+        return d;
+      });
+    }).then(function (d) {
+      var dest = d.shellUrl || d.url;
+      if (!dest || !/^\/browser\.html\?/.test(dest)) throw new Error('Сервер не вернул адрес сессии.');
+      if (label) label.textContent = 'Готово, открываю…';
+      toast('Сессия готова' + (d.node && d.node.label ? ' · ' + d.node.label : ''));
+      setTimeout(function () { location.assign(dest); }, 380);
+    }).catch(function (e) {
+      starting = false;
+      if (btn) { btn.classList.remove('loading'); btn.disabled = false; }
+      if (label) label.textContent = old || 'Открыть браузер';
+      toast(e.message || 'Не удалось запустить сессию');
+    });
+  }
+
+  /* резервная привязка: только если app.js не взял управление */
+  function fallbackBindings() {
+    if (W.__NEXUS_APP__) return;
+    ['btn-start-browser', 'btn-cta-start', 'nx-nav-start', 'c-apply'].forEach(function (id) {
+      var b = $(id);
+      if (b && !b.__nxBound) { b.__nxBound = true; b.addEventListener('click', function () { startSession(b); }); }
+    });
+    var go = D.querySelector('.mockup-search .search-go');
+    if (go && !go.__nxBound) { go.__nxBound = true; go.addEventListener('click', function () { startSession(go); }); }
+    var grid = $('plans-grid');
+    if (grid && !grid.__nxBound) {
+      grid.__nxBound = true;
+      grid.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button[data-plan]') : null;
+        if (!b) return;
+        if (b.getAttribute('data-plan') === 'free') { startSession(b); return; }
+        toast('Платёжная система не подключена — доступен Free');
+      });
+    }
+  }
+  ['nx-nav-start', 'c-apply'].forEach(function (id) {
+    var b = $(id);
+    if (b) b.addEventListener('click', function () { if (!W.__NEXUS_APP__) return; startSession(b); });
+  });
+  if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function () { setTimeout(fallbackBindings, 900); });
+  else setTimeout(fallbackBindings, 900);
+  W.addEventListener('load', function () { setTimeout(fallbackBindings, 1200); });
+
+  /* ---------- счётчики цен (резерв, app.js приоритетнее) ---------- */
+  function countUp(el) {
+    var target = +el.getAttribute('data-count') || 0;
+    if (reduce || target === 0) { el.textContent = String(target); return; }
+    var t0 = 0;
+    function step(ts) {
+      if (!t0) t0 = ts;
+      var p = Math.min((ts - t0) / 1300, 1);
+      var e = 1 - Math.pow(1 - p, 3);
+      el.textContent = String(Math.round(target * e));
+      if (p < 1) requestAnimationFrame(step); else el.textContent = String(target);
+    }
+    requestAnimationFrame(step);
+  }
+  setTimeout(function () {
+    [].slice.call(D.querySelectorAll('.plan-price .amount')).forEach(function (el) {
+      if (el.dataset.animated === '1') return;
+      if ('IntersectionObserver' in W && !reduce) {
+        var o = new IntersectionObserver(function (en) {
+          en.forEach(function (x) { if (x.isIntersecting) { countUp(el); o.unobserve(el); } });
+        }, { threshold: 0.4 });
+        o.observe(el);
+      } else countUp(el);
+    });
+  }, 1100);
+
+  /* ---------- здоровье и узлы ---------- */
+  function chipState(el, cls) {
+    if (!el) return;
+    el.classList.remove('warn', 'off');
+    if (cls) el.classList.add(cls);
+  }
+  function loadHealth() {
+    var t0 = (W.performance && performance.now) ? performance.now() : Date.now();
+    fetch('/api/health', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var t1 = (W.performance && performance.now) ? performance.now() : Date.now();
+        setText('nx-lat', Math.max(1, Math.round(t1 - t0)) + ' мс');
+        var n = d && typeof d.nodes === 'number' ? d.nodes : null;
+        setText('nx-nodes-n', n === null ? '1' : String(n));
+        chipState($('nx-chip-nodes'), n === 0 ? 'off' : '');
+      })
+      .catch(function () { setText('nx-lat', 'нет связи'); chipState($('nx-chip-nodes'), 'off'); });
+  }
+
+  var srvGrid = $('nx-srv-grid'), srvSum = $('nx-srv-summary'), srvBusy = false;
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function renderNodes(list) {
+    if (!srvGrid) return;
+    if (!list.length) {
+      srvGrid.innerHTML = '<div class="nx-empty"><b>Узлы не вернули статус</b>Сервис может просыпаться. Нажмите «Обновить» через 20–30 секунд.</div>';
+      if (srvSum) { srvSum.innerHTML = '<i></i>нет данных об узлах'; chipState(srvSum, 'warn'); }
+      return;
+    }
+    var online = 0, free = 0;
+    srvGrid.innerHTML = list.map(function (n) {
+      var cls = !n.online ? 'off' : (n.busy ? 'busy' : '');
+      var cap = Math.max(1, +n.capacity || 2);
+      var used = Math.max(0, Math.min(cap, +n.sessions || 0));
+      if (n.online) online++;
+      if (n.online && !n.busy) free++;
+      var state = !n.online ? 'просыпается' : (n.busy ? 'занят' : 'свободен');
+      var tier = n.tier === 'paid' ? '<span class="nx-pill p">Pro</span>' : '<span class="nx-pill f">Free</span>';
+      return '<article class="nx-srv ' + cls + '">' +
+        '<div class="nx-srv-h"><b><i></i><span>' + esc(n.label || 'узел') + '</span></b>' + tier + '</div>' +
+        '<div class="nx-meter"><i style="width:' + Math.round(used / cap * 100) + '%"></i></div>' +
+        '<div class="nx-srv-f"><span>' + state + '</span><span>' + used + ' / ' + cap + ' сессий</span></div>' +
+        '</article>';
+    }).join('');
+    if (srvSum) {
+      srvSum.innerHTML = '<i></i>онлайн: <b>' + online + '</b> · свободных: <b>' + free + '</b> · всего: <b>' + list.length + '</b>';
+      chipState(srvSum, online === 0 ? 'off' : (free === 0 ? 'warn' : ''));
+    }
+    setText('nx-nodes-n', String(online));
+    chipState($('nx-chip-nodes'), online === 0 ? 'off' : '');
+  }
+  function loadNodes() {
+    if (srvBusy) return;
+    srvBusy = true;
+    var btn = $('nx-srv-refresh');
+    if (btn) { btn.classList.add('loading'); btn.disabled = true; }
+    fetch('/api/nodes', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { renderNodes(d && d.nodes ? d.nodes : []); })
+      .catch(function () { renderNodes([]); })
+      .then(function () {
+        srvBusy = false;
+        if (btn) { btn.classList.remove('loading'); btn.disabled = false; }
+      });
+  }
+  var refreshBtn = $('nx-srv-refresh');
+  if (refreshBtn) refreshBtn.addEventListener('click', function () { loadNodes(); loadHealth(); toast('Опрашиваю узлы'); });
+
+  loadHealth();
+  loadNodes();
+  var pollT = setInterval(function () { if (!D.hidden) { loadHealth(); loadNodes(); } }, 30000);
+  D.addEventListener('visibilitychange', function () { if (!D.hidden) { loadHealth(); loadNodes(); } });
+
+  /* ---------- фоновое поле: один rAF, DPR ограничен ---------- */
+  var cv = $('nx-field');
+  if (cv && cv.getContext) {
+    var g = cv.getContext('2d', { alpha: true });
+    var dpr = Math.min(W.devicePixelRatio || 1, 1.25);
+    var vw = 0, vh = 0, packets = [], raf = 0, last = 0, acc = 0;
+    var COLORS = ['#3b6dff', '#a855f7', '#22d3ee', '#3ddc84'];
+
+    function sizeCanvas() {
+      vw = W.innerWidth; vh = W.innerHeight;
+      cv.width = Math.max(1, Math.round(vw * dpr));
+      cv.height = Math.max(1, Math.round(vh * dpr));
+      cv.style.width = vw + 'px';
+      cv.style.height = vh + 'px';
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      build();
+    }
+    function build() {
+      var count = vw < 700 ? 22 : 42;
+      packets = [];
+      for (var i = 0; i < count; i++) {
+        var horiz = Math.random() > 0.42;
+        packets.push({
+          h: horiz,
+          lane: Math.round((horiz ? Math.random() * vh : Math.random() * vw) / 46) * 46 + 23,
+          p: Math.random() * (horiz ? vw : vh),
+          v: (0.22 + Math.random() * 0.75) * (Math.random() > 0.5 ? 1 : -1),
+          len: 16 + Math.random() * 54,
+          c: COLORS[i % COLORS.length],
+          a: 0.16 + Math.random() * 0.4
+        });
+      }
+    }
+    function drawGrid() {
+      g.strokeStyle = 'rgba(28,40,54,0.5)';
+      g.lineWidth = 1;
+      g.beginPath();
+      for (var x = 23; x < vw; x += 46) { g.moveTo(x, 0); g.lineTo(x, vh); }
+      for (var y = 23; y < vh; y += 46) { g.moveTo(0, y); g.lineTo(vw, y); }
+      g.stroke();
+    }
+    function frame(ts) {
+      raf = requestAnimationFrame(frame);
+      if (D.hidden) return;
+      if (!last) last = ts;
+      var dt = ts - last; last = ts;
+      acc += dt;
+      if (acc < 33) return;
+      var step = acc / 16.7; acc = 0;
+      var speed = (prefs.motion / 100) * (prefs.fps / 1.6);
+      g.clearRect(0, 0, vw, vh);
+      drawGrid();
+      for (var i = 0; i < packets.length; i++) {
+        var k = packets[i];
+        k.p += k.v * step * (reduce ? 0 : speed) * 2.2;
+        var lim = k.h ? vw : vh;
+        if (k.p > lim + k.len) k.p = -k.len;
+        if (k.p < -k.len) k.p = lim + k.len;
+        var grad = k.h ? g.createLinearGradient(k.p - k.len, 0, k.p, 0) : g.createLinearGradient(0, k.p - k.len, 0, k.p);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, k.c);
+        g.strokeStyle = grad;
+        g.globalAlpha = k.a;
+        g.lineWidth = 1.6;
+        g.beginPath();
+        if (k.h) { g.moveTo(k.p - k.len, k.lane); g.lineTo(k.p, k.lane); }
+        else { g.moveTo(k.lane, k.p - k.len); g.lineTo(k.lane, k.p); }
+        g.stroke();
+        g.globalAlpha = Math.min(1, k.a * 2);
+        g.fillStyle = k.c;
+        if (k.h) g.fillRect(k.p - 1.5, k.lane - 1.5, 3, 3);
+        else g.fillRect(k.lane - 1.5, k.p - 1.5, 3, 3);
+        g.globalAlpha = 1;
+      }
+    }
+    var rzT = 0;
+    W.addEventListener('resize', function () {
+      clearTimeout(rzT);
+      rzT = setTimeout(sizeCanvas, 180);
+    });
+    sizeCanvas();
+    if (reduce) { g.clearRect(0, 0, vw, vh); drawGrid(); }
+    else raf = requestAnimationFrame(frame);
+    D.addEventListener('visibilitychange', function () {
+      if (reduce) return;
+      if (D.hidden) { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+      else if (!raf) { last = 0; acc = 0; raf = requestAnimationFrame(frame); }
+    });
+    W.addEventListener('pagehide', function () {
+      if (raf) cancelAnimationFrame(raf);
+      clearInterval(pollT);
+    });
+  }
 })();
 </script>
 </body>
