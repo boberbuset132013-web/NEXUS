@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS · Новая вкладка</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:#05070d;color:#e6edf7;overflow:hidden;
+  font:400 16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;
+  background-image:
+    radial-gradient(52% 60% at 12% -6%,rgba(59,109,255,.22),transparent 62%),
+    radial-gradient(46% 56% at 88% 4%,rgba(168,85,247,.18),transparent 60%),
+    radial-gradient(60% 52% at 50% 108%,rgba(34,211,238,.14),transparent 62%),
+    linear-gradient(rgba(30,43,58,.35) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(30,43,58,.35) 1px,transparent 1px);
+  background-size:auto,auto,auto,46px 46px,46px 46px;
+}
+::selection{background:#3b6dff66;color:#fff}
+header{display:flex;align-items:center;justify-content:space-between;padding:26px 40px 0}
+.brand{display:flex;align-items:center;gap:13px}
+.mark{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;
+  background:linear-gradient(140deg,#3b6dff,#a855f7 62%,#22d3ee);
+  box-shadow:0 10px 30px rgba(59,109,255,.45),inset 0 1px 0 rgba(255,255,255,.3)}
+.mark svg{width:25px;height:25px}
+.brand b{font-size:24px;letter-spacing:.02em;display:block}
+.brand b span{color:#6f97ff}
+.brand small{display:block;font:600 10px/1 ui-monospace,Menlo,monospace;letter-spacing:.24em;color:#5d6f85;margin-top:5px}
+#clock{text-align:right}
+#clock b{font:700 42px/1 ui-monospace,Menlo,monospace;letter-spacing:.02em;
+  background:linear-gradient(120deg,#fff,#9fc0ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#clock small{display:block;font:600 11px/1 ui-monospace,monospace;letter-spacing:.16em;color:#5d6f85;margin-top:7px;text-transform:uppercase}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;padding:10px 40px}
+.searchwrap{width:min(780px,94%)}
+.engines{display:flex;gap:10px;justify-content:center;margin-bottom:16px}
+.eng{display:flex;align-items:center;gap:9px;padding:10px 22px;border-radius:99px;border:1px solid #1e2b3a;
+  background:#0c1420;color:#8fa0b3;font:600 14px/1 inherit;cursor:pointer;transition:.18s}
+.eng i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font:800 13px/1 inherit;font-style:normal;color:#fff}
+.eng.g i{background:linear-gradient(135deg,#4285f4,#34a853 55%,#fbbc05)}
+.eng.d i{background:linear-gradient(135deg,#de5833,#ff8a3d)}
+.eng.on{border-color:#3b6dff;color:#fff;background:linear-gradient(135deg,#12203a,#1a1030);box-shadow:0 6px 22px rgba(59,109,255,.35)}
+form{display:flex;gap:10px}
+#q{flex:1;height:62px;padding:0 28px;border-radius:99px;border:1px solid #2a3b4f;background:#0b1421;
+  color:#e6edf7;font:500 19px/1 inherit;outline:none;transition:.18s}
+#q:focus{border-color:#3b6dff;box-shadow:0 0 0 4px rgba(59,109,255,.22)}
+#q::placeholder{color:#5d6f85}
+#go{height:62px;padding:0 36px;border-radius:99px;border:none;cursor:pointer;
+  background:linear-gradient(135deg,#3b6dff,#a855f7 70%,#22d3ee);color:#fff;font:700 17px/1 inherit;
+  box-shadow:0 12px 34px rgba(59,109,255,.45);transition:.18s}
+#go:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.hint{margin-top:13px;text-align:center;font:500 12.5px/1.5 ui-monospace,monospace;color:#5d6f85}
+.hint b{color:#8fa0b3}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(150px,180px));gap:14px;justify-content:center}
+.tile{display:flex;flex-direction:column;align-items:center;gap:11px;padding:20px 12px 16px;border-radius:18px;
+  border:1px solid #1e2b3a;background:linear-gradient(165deg,#0c1420,#0a1017);text-decoration:none;color:#c6d3e2;transition:.18s}
+.tile:hover{transform:translateY(-4px);border-color:#2a3b4f;box-shadow:0 16px 40px rgba(0,0,0,.55)}
+.tile i{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font:800 20px/1 inherit;font-style:normal;color:#fff}
+.tile span{font:600 13.5px/1 inherit}
+.tile small{font:500 10.5px/1 ui-monospace,monospace;color:#5d6f85;letter-spacing:.06em}
+.t-yt i{background:linear-gradient(135deg,#ff0000,#b31217)}
+.t-wk i{background:linear-gradient(135deg,#3a3a3a,#111);font-family:Georgia,serif}
+.t-gh i{background:linear-gradient(135deg,#24292e,#0d1117)}
+.t-hb i{background:linear-gradient(135deg,#65a3be,#3f7fa0)}
+.t-rd i{background:linear-gradient(135deg,#ff4500,#ff8717)}
+.t-mp i{background:linear-gradient(135deg,#34a853,#188038)}
+.t-tr i{background:linear-gradient(135deg,#4285f4,#1a73e8)}
+.t-nw i{background:linear-gradient(135deg,#fbbc05,#f29900)}
+footer{padding:0 40px 22px;display:flex;justify-content:space-between;align-items:center;
+  font:500 11.5px/1.5 ui-monospace,monospace;color:#5d6f85;letter-spacing:.05em}
+footer b{color:#3ddc84}
+@media (max-width:900px){.tiles{grid-template-columns:repeat(4,minmax(120px,1fr))}#clock b{font-size:30px}}
+@media (max-width:640px){.tiles{grid-template-columns:repeat(2,1fr)}header{padding:18px 20px 0}main{padding:10px 20px;gap:24px}footer{padding:0 20px 16px;flex-direction:column;gap:6px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M2.5 8.5h19"/><path d="M7 13l3 3 7-6"/></svg></span>
+    <span><b>NEX<span>US</span></b><small>REMOTE CHROMIUM</small></span>
+  </div>
+  <div id="clock"><b>--:--</b><small id="date">новая вкладка</small></div>
+</header>
+
+<main>
+  <div class="searchwrap">
+    <div class="engines">
+      <button class="eng g on" type="button" data-e="google"><i>G</i>Google</button>
+      <button class="eng d" type="button" data-e="ddg"><i>D</i>DuckDuckGo</button>
+    </div>
+    <form id="f">
+      <input id="q" type="text" placeholder="Запрос или адрес сайта…" autocomplete="off" spellcheck="false" autofocus>
+      <button id="go" type="submit">Найти</button>
+    </form>
+    <p class="hint"><b>Enter</b> — поиск через выбранный движок · адрес вида <b>site.com</b> откроется напрямую</p>
+  </div>
+
+  <div class="tiles">
+    <a class="tile t-yt" href="https://www.youtube.com"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M8 5.5v13l11-6.5z"/></svg></i><span>YouTube</span><small>видео</small></a>
+    <a class="tile t-wk" href="https://ru.wikipedia.org"><i>W</i><span>Wikipedia</span><small>знания</small></a>
+    <a class="tile t-gh" href="https://github.com"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a10 10 0 00-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 015 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0012 2z"/></svg></i><span>GitHub</span><small>код</small></a>
+    <a class="tile t-hb" href="https://habr.com"><i>h</i><span>Habr</span><small>статьи</small></a>
+    <a class="tile t-rd" href="https://www.reddit.com"><i>r</i><span>Reddit</span><small>обсуждения</small></a>
+    <a class="tile t-mp" href="https://maps.google.com"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6.5a2.5 2.5 0 010 5.2z"/></svg></i><span>Карты</span><small>маршруты</small></a>
+    <a class="tile t-tr" href="https://translate.google.com"><i>Aa</i><span>Переводчик</span><small>языки</small></a>
+    <a class="tile t-nw" href="https://news.google.com"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 5h13v14H5a2 2 0 01-2-2V5z"/><path d="M17 8h3v9a2 2 0 01-2 2"/><path d="M7 9h7M7 13h7M7 17h5"/></svg></i><span>Новости</span><small>сводки</small></a>
+  </div>
+</main>
+
+<footer>
+  <span>NEXUS · сессия выполняется на сервере</span>
+  <span><b>●</b> данные сессии уничтожаются при завершении</span>
+</footer>
+
+<script>
+(function(){
+  var E={google:'https://www.google.com/search?q=',ddg:'https://duckduckgo.com/?q='};
+  var eng='google';
+  try{eng=localStorage.getItem('nx_engine')||'google'}catch(e){}
+  if(!E[eng])eng='google';
+  var btns=[].slice.call(document.querySelectorAll('.eng'));
+  function mark(){btns.forEach(function(b){b.classList.toggle('on',b.getAttribute('data-e')===eng)});}
+  btns.forEach(function(b){b.addEventListener('click',function(){eng=b.getAttribute('data-e');try{localStorage.setItem('nx_engine',eng)}catch(e){}mark();document.getElementById('q').focus();});});
+  mark();
+  document.getElementById('f').addEventListener('submit',function(e){
+    e.preventDefault();
+    var v=document.getElementById('q').value.trim();
+    if(!v)return;
+    if(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(v)||/^[\w-]+(\.[\w-]+)+([\/?#].*)?$/.test(v)){
+      location.href=/^https?:\/\//i.test(v)?v:'https://'+v;
+    }else{
+      location.href=E[eng]+encodeURIComponent(v);
+    }
+  });
+  function tick(){
+    var d=new Date(),p=function(n){return String(n).padStart(2,'0')};
+    document.querySelector('#clock b').textContent=p(d.getHours())+':'+p(d.getMinutes());
+    var M=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+    var W=['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+    document.getElementById('date').textContent=W[d.getDay()]+' · '+d.getDate()+' '+M[d.getMonth()];
+  }
+  tick();setInterval(tick,15000);
+})();
+</script>
+</body>
+</html>
