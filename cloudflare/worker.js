@@ -11,12 +11,12 @@ const ST_COOKIE = "nexus_st_";
 const ST_COOKIE_MAXAGE = 30 * 24 * 3600;
 
 const GLOBAL_MAX_SESSIONS = 15;
-const LEFT_GRACE_MS = 5 * 60 * 1000; // 5 минут на возврат после выхода со страницы
+const LEFT_GRACE_MS = 5 * 60 * 1000; // 5 минут на возврат после ухода со страницы
 
 const CSP = ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https:", "img-src 'self' data: https:", "font-src 'self' data: https:", "connect-src 'self'", "media-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-src 'self'", "frame-ancestors 'self'", "upgrade-insecure-requests"].join("; ");
 const DENY_PATH = /^\/(\.git|\.env|\.aws|node_modules|wrangler|package(-lock)?\.json|server\/src)/i;
 
-/* fps: Free 10–25, платные 10–30 (60 включим позже) */
+/* fps: Free 10–25, платные 10–30 */
 const PUBLIC_PLANS = [
   { key: "free", name: "Free", priceRub: 0, adFree: false,
     limits: { maxSessions: 1, sessionMinutes: 60, idleMinutes: 20, resolution: "1280x800", fpsMin: 10, fpsMax: 25 },
@@ -62,11 +62,7 @@ function clearAuthCookies() { const e = "Expires=Thu, 01 Jan 1970 00:00:00 GMT";
 function stCookie(sid, t, m) { return `${ST_COOKIE}${sid}=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${m}`; }
 function oauthStateCookie(p, s) { return `nexus_oauth_${p}=${s}; Path=/auth/${p}/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600`; }
 function clearOAuthStateCookie(p) { return `nexus_oauth_${p}=; Path=/auth/${p}/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0`; }
-function clampFps(v, lo, hi) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return hi;
-  return Math.max(lo, Math.min(hi, n));
-}
+function clampFps(v, lo, hi) { const n = Number(v); if (!Number.isFinite(n)) return hi; return Math.max(lo, Math.min(hi, n)); }
 
 function safeNavUrl(raw) {
   let s = String(raw || "").trim();
@@ -395,23 +391,20 @@ export default {
         return new Response(response.body, { status: response.status, headers: h });
       }
 
-      /* ===== ВЫХОД СО СТРАНИЦЫ: отметка leftAt, авто-завершение через 5 минут ===== */
+      /* уход со страницы: отметка leftAt, авто-завершение через 5 минут */
       const byeM = url.pathname.match(/^\/api\/session\/([a-f0-9]{12})\/bye$/);
       if (byeM && request.method === "POST") {
         if (!sameOrigin(request, url)) return json({ error: "Недопустимый источник запроса." }, 403);
         const headerToken = request.headers.get("x-nexus-session-token") || "";
         const cookieToken = cookieValue(request, ST_COOKIE + byeM[1]) || "";
         const ownerId = await ownerIdFor(request, env);
-        const r = await managerRequest(env, "/bye", {
-          sessionId: byeM[1], ownerId,
-          tokenHash: await hashText(headerToken), cookieTokenHash: await hashText(cookieToken),
-        });
+        const r = await managerRequest(env, "/bye", { sessionId: byeM[1], ownerId, tokenHash: await hashText(headerToken), cookieTokenHash: await hashText(cookieToken) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
       }
 
       if (url.pathname.startsWith("/s/")) return json({ error: "Этот режим браузера не используется." }, 410);
 
-      /* ===== СТАТИКА: HTML как есть, без кэша ===== */
+      /* статика: HTML как есть, без кэша */
       const asset = await env.ASSETS.fetch(request);
       const ct = asset.headers.get("content-type") || "";
       if (ct.includes("text/html")) {
@@ -436,7 +429,7 @@ export default {
 
 /* ============ SESSION MANAGER ============ */
 export class SessionManager extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.rl = new Map(); this.nodeHealth = new Map(); this.frameGate = new Map(); }
+  constructor(ctx, env) { super(ctx, env); this.rl = new Map(); this.nodeHealth = new Map(); }
   rlCheck(b, k, l, w) {
     const key = b + ":" + k, now = Date.now();
     let r = this.rl.get(key);
@@ -505,10 +498,11 @@ export class SessionManager extends DurableObject {
     if (!ownerId) return json({ ok: true, killed: 0 });
     let killed = 0;
     for (const [key, item] of await this.ctx.storage.list({ prefix: "node-session:" })) {
-      if (item && item.userId === ownerId) { await this.ctx.storage.delete(key); killed++; this.frameGate.delete(item.sessionId); this.wipeNode({ url: item.nodeUrl, token: item.nodeToken }, item.nodeSessionId); }
+      if (item && item.userId === ownerId) { await this.ctx.storage.delete(key); killed++; this.wipeNode({ url: item.nodeUrl, token: item.nodeToken }, item.nodeSessionId); }
     }
     return json({ ok: true, killed });
   }
+
   async createNodeSession(request) {
     const body = await request.json().catch(() => ({}));
     const userId = String(body.userId || "");
@@ -535,7 +529,6 @@ export class SessionManager extends DurableObject {
       if (!expired && !leftLongAgo) { try { const pr = await fetch(node.url + "/node/sessions/" + item.nodeSessionId, { headers: this.hdr(node), signal: AbortSignal.timeout(8000) }); alive = pr.ok; } catch { alive = false; } }
       if (!alive || leftLongAgo || item.userId === userId) {
         await this.ctx.storage.delete(key);
-        this.frameGate.delete(item.sessionId);
         this.wipeNode(node, item.nodeSessionId);
         continue;
       }
@@ -556,7 +549,7 @@ export class SessionManager extends DurableObject {
     const origin = String(body.publicOrigin || "");
     const startUrl = origin.startsWith("https://") ? origin + "/start.html" : "";
     const fps = clampFps(req.fps, plan.limits.fpsMin, plan.limits.fpsMax);
-    const settings = { width: w, height: h, quality: Math.min(90, Math.max(30, Number(req.quality) || 45)), fps, userAgent: perks.customization && typeof req.userAgent === "string" && req.userAgent.length <= 300 ? req.userAgent : "", proxy: null, startUrl };
+    const settings = { width: w, height: h, quality: Math.min(90, Math.max(30, Number(req.quality) || 55)), fps, userAgent: perks.customization && typeof req.userAgent === "string" && req.userAgent.length <= 300 ? req.userAgent : "", proxy: null, startUrl };
     if (perks.proxy && req.proxy) {
       const px = safeProxy(req.proxy);
       if (!px) return json({ error: "Прокси указан неверно. Формат: host:port или host:port:логин:пароль" }, 400);
@@ -593,11 +586,12 @@ export class SessionManager extends DurableObject {
     const rel = `/browser.html?sid=${sessionId}&token=${token}`;
     return json({ sessionId, url: rel, shellUrl: rel, absoluteUrl: origin + rel, provider: "nexus-node", mode: "stream", node: { id: created.node.id, label: created.node.label, tier: created.node.tier }, plan: plan.key, perks, settings, startUrl, fps: { min: plan.limits.fpsMin, max: plan.limits.fpsMax, current: fps }, expiresInSec: Math.floor(lifetimeMs / 1000), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), createdAt: now }, 200, { "set-cookie": stCookie(sessionId, token, ST_COOKIE_MAXAGE), "cache-control": "no-store" });
   }
+
   async proxyNodeSession(request) {
     const body = await request.json().catch(() => ({}));
     const sid = String(body.sessionId || "");
     if (!/^[a-f0-9]{12}$/.test(sid)) return json({ error: "Некорректный идентификатор сессии." }, 400);
-    const rl = this.rlCheck("proxy", sid, 2000, 60000);
+    const rl = this.rlCheck("proxy", sid, 4000, 60000);
     if (!rl.ok) return json({ error: "Слишком много запросов к сессии." }, 429, { "retry-after": String(rl.retry) });
     const record = await this.ctx.storage.get("node-session:" + sid);
     if (!record) return json({ error: "Сессия завершена и удалена." }, 404);
@@ -610,13 +604,11 @@ export class SessionManager extends DurableObject {
 
     if (record.leftAt && now - record.leftAt > LEFT_GRACE_MS) {
       await this.ctx.storage.delete("node-session:" + sid);
-      this.frameGate.delete(sid);
       this.wipeNode(node, record.nodeSessionId);
       return json({ error: "Сессия завершена: вкладка была закрыта более 5 минут назад.", ended: true }, 410);
     }
     if (record.expiresAt <= now || now - record.lastSeenAt >= record.idleTimeoutMs) {
       await this.ctx.storage.delete("node-session:" + sid);
-      this.frameGate.delete(sid);
       this.wipeNode(node, record.nodeSessionId);
       return json({ error: "Сессия завершена по времени или простою.", ended: true }, 410);
     }
@@ -641,15 +633,8 @@ export class SessionManager extends DurableObject {
     if (!(action in routes)) return json({ error: "Неизвестная операция." }, 400);
     if (body.method === "DELETE") {
       await this.ctx.storage.delete("node-session:" + sid);
-      this.frameGate.delete(sid);
       this.wipeNode(node, record.nodeSessionId);
       return json({ ok: true, wiped: true });
-    }
-    if (action === "screenshot") {
-      const gate = this.frameGate.get(sid) || { t: 0, seq: 0 };
-      const maxFps = Math.min(record.fps || plan.limits.fpsMax, plan.limits.fpsMax);
-      const minInt = Math.floor(1000 / maxFps);
-      if (now - gate.t < minInt - 8) return json({ image: null, same: true, seq: gate.seq, url: record.lastUrl || "" }, 200, { "cache-control": "no-store" });
     }
 
     let payload = body.body || {};
@@ -676,36 +661,36 @@ export class SessionManager extends DurableObject {
     let target = node.url + "/node/sessions/" + record.nodeSessionId + routes[action];
     if (action === "screenshot") {
       const q = new URLSearchParams(String(body.query || "").replace(/^\?/, ""));
-      target += "?q=" + (record.settings.quality || 45) + "&since=" + encodeURIComponent(q.get("since") || "0") + "&wait=" + encodeURIComponent(q.get("wait") || "1200");
+      target += "?q=" + (record.settings.quality || 55) + "&since=" + encodeURIComponent(q.get("since") || "0") + "&wait=" + encodeURIComponent(q.get("wait") || "1200");
     }
     try {
       const up = await fetch(target, { method, headers: this.hdr(node, method === "POST"), ...(method === "POST" ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(30000) });
       if (up.status === 404 || up.status === 410) {
         await this.ctx.storage.delete("node-session:" + sid);
-        this.frameGate.delete(sid);
         this.wipeNode(node, record.nodeSessionId);
         return json({ error: "Сессия завершена и удалена.", ended: true }, 410);
       }
       if (!up.ok) return json({ error: "Браузерный узел вернул ошибку " + up.status + "." }, up.status);
+
+      /* без записи в базу на каждый кадр: только память + периодический persist */
       record.lastSeenAt = now;
+      if (action === "screenshot") {
+        const d = await up.json().catch(() => null);
+        if (d && d.url) record.lastUrl = d.url;
+        if (now - (record.persistedAt || 0) > 15000) { record.persistedAt = now; await this.ctx.storage.put("node-session:" + sid, record); }
+        return json(d || {}, 200, { "cache-control": "no-store" });
+      }
       if (now - (record.persistedAt || 0) > 15000) { record.persistedAt = now; await this.ctx.storage.put("node-session:" + sid, record); }
+
       if (action === "status") {
         const d = await up.json().catch(() => ({}));
         return json({ ...d, sessionId: sid, plan: plan.key, perks, node: { id: record.nodeId, label: record.nodeLabel, tier: record.nodeTier }, settings: record.settings, startUrl: record.startUrl || "", createdAt: record.createdAt, fps: { min: plan.limits.fpsMin, max: plan.limits.fpsMax, current: record.fps || plan.limits.fpsMax }, expiresInSec: Math.max(0, Math.floor((record.expiresAt - now) / 1000)), idleTimeoutSec: Math.floor(record.idleTimeoutMs / 1000), resolutions: RESOLUTIONS[plan.key] || RESOLUTIONS.free }, 200, { "cache-control": "no-store" });
-      }
-      if (action === "screenshot") {
-        const d = await up.json().catch(() => null);
-        if (d) {
-          const gate = this.frameGate.get(sid) || { t: 0, seq: 0 };
-          if (d.image) { gate.t = Date.now(); gate.seq = d.seq || gate.seq; record.lastUrl = d.url || record.lastUrl; await this.ctx.storage.put("node-session:" + sid, record); }
-          this.frameGate.set(sid, gate);
-        }
-        return json(d || {}, 200, { "cache-control": "no-store" });
       }
       if (action === "settings") { const d = await up.json().catch(() => ({})); return json({ ok: true, settings: record.settings, fps: record.fps, ...d }, 200, { "cache-control": "no-store" }); }
       return new Response(up.body, { status: up.status, headers: { "content-type": up.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
     } catch { return json({ error: "Браузерный узел временно недоступен." }, 502); }
   }
+
   async saveOAuthState(request) {
     const b = await request.json().catch(() => ({}));
     if (!["google", "github"].includes(b.provider) || !/^[a-f0-9]{64}$/.test(b.state || "")) return json({ error: "Некорректное состояние входа." }, 400);
